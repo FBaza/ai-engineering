@@ -1,0 +1,29 @@
+# Levanta Redis en un contenedor Docker, para el cache de respuestas del
+# estimador (ver app/services/cache_service.py).
+#
+# COMO SE USA
+#   docker compose up -d       # arranca Redis en segundo plano
+#   docker compose down        # lo para
+#   docker compose logs -f     # ver que esta haciendo
+#
+# Requiere Docker Desktop instalado y en marcha (ver DECISIONS.md, D-029).
+# No hace falta tocar este fichero para nada mas: el proyecto se conecta a
+# Redis en localhost:6379 (REDIS_URL en .env), que es el puerto que se
+# publica mas abajo.
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: estimador-cag-redis
+    ports:
+      - "6379:6379"
+    # Guarda los datos del cache en un volumen, para que no se pierdan si
+    # se reinicia el contenedor (no es imprescindible - el cache tiene TTL
+    # y se puede regenerar llamando al LLM otra vez - pero evita perder
+    # aciertos de cache sin necesidad).
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  redis_data:

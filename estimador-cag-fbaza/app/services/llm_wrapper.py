@@ -1,0 +1,265 @@
+"""Wrapper de abstraccion de proveedores de LLM, con fallback automatico.
+
+QUE PROBLEMA RESUELVE
+Antes (en llm_service.py, Sesion 2), el codigo llamaba directamente al SDK
+de Anthropic o al de OpenAI, con el formato propio de cada uno. Si querias
+cambiar de proveedor, o si uno de los dos se caia, habia que tocar codigo.
+
+Este wrapper pone una capa en medio: el resto de la aplicacion (el
+endpoint FastAPI, Streamlit) le pide "dame una estimacion" sin saber ni
+importarle que proveedor responde. Por debajo:
+1. Usa la libreria `litellm`, que entiende el formato de muchos
+   proveedores distintos con una sola funcion (`litellm.completion`).
+2. Si el proveedor principal (el de LLM_PROVIDER en el .env) falla, prueba
+   automaticamente con el otro proveedor configurado (fallback).
+3. Registra cada llamada con el logging estructurado (modulo
+   logging_config.py): que proveedor respondio, cuantos tokens, cuanto
+   tardo, cuanto costo aproximadamente.
+
+Ver el apunte de la leccion de esta sesion:
+material-lidr/plataforma/sesion-03/04-abstraccion-proveedores-fallback-apunte.md
+"""
+
+import time
+from collections.abc import Generator
+
+import litellm
+from litellm.exceptions import AuthenticationError, RateLimitError, ServiceUnavailableError, Timeout
+
+from app.config import Settings, get_settings
+from app.logging_config import get_logger
+from app.services.pricing import calcular_coste_usd
+
+logger = get_logger(componente="wrapper")
+
+# litellm es bastante ruidoso por defecto (imprime avisos propios por su
+# cuenta). Lo desactivamos porque ya tenemos nuestro propio logging.
+litellm.suppress_debug_info = True
+
+
+class LLMServiceError(Exception):
+    """Error al obtener una estimacion del LLM, sea cual sea la causa real.
+
+    PATRON "DOBLE EXCEPT" (ver Playbook de ingenieria de producto con IA):
+    quien llama a las funciones de este archivo solo necesita saber
+    manejar ESTE unico tipo de error. No necesita conocer las distintas
+    excepciones que puede lanzar litellm o cada SDK por debajo - todas se
+    convierten aqui en LLMServiceError antes de salir de este modulo.
+    """
+
+
+def _proveedores_en_orden(settings: Settings) -> list[dict]:
+    """Construye la lista de proveedores a intentar, principal primero.
+
+    El proveedor elegido en LLM_PROVIDER (.env) va primero. El otro
+    proveedor se añade como respaldo (fallback) SOLO si tiene su propia
+    clave de API configurada - si no la tiene, no lo intentamos siquiera,
+    porque fallaria seguro y solo añadiria ruido a los logs.
+    """
+    candidatos = [
+        {"proveedor": "anthropic", "modelo": settings.ANTHROPIC_MODEL, "api_key": settings.ANTHROPIC_API_KEY},
+        {"proveedor": "openai", "modelo": settings.OPENAI_MODEL, "api_key": settings.OPENAI_API_KEY},
+    ]
+    # Ordena para que el proveedor principal (LLM_PROVIDER) quede primero.
+    candidatos.sort(key=lambda c: c["proveedor"] != settings.LLM_PROVIDER)
+    return [c for c in candidatos if c["api_key"]]
+
+
+def _mensajes(system_prompt: str, transcripcion: str) -> list[dict]:
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": transcripcion},
+    ]
+
+
+def generar_estimacion_completa(system_prompt: str, transcripcion: str, max_tokens: int) -> dict:
+    """Pide una estimacion al LLM y espera la respuesta COMPLETA (sin streaming).
+
+    Recorre los proveedores disponibles en orden. Si el principal falla
+    por un motivo "temporal" (limite de peticiones, servidor caido,
+    timeout), prueba el siguiente. Si falla por clave invalida, NO prueba
+    otro proveedor: eso es un error de configuracion nuestro, no un
+    problema del proveedor, y cambiar de proveedor no lo arreglaria (ver
+    apunte de la leccion de abstraccion/fallback).
+
+    `max_tokens` limita cuanto puede generar el modelo como maximo. Es una
+    decision de negocio (cuanto puede llegar a medir una estimacion), por
+    eso la decide quien llama (llm_service.py), no este wrapper.
+    """
+    settings = get_settings()
+    proveedores = _proveedores_en_orden(settings)
+    if not proveedores:
+        raise LLMServiceError("No hay ninguna clave de API configurada (ANTHROPIC_API_KEY / OPENAI_API_KEY)")
+
+    ultimo_error: Exception | None = None
+
+    for indice, proveedor in enumerate(proveedores):
+        es_fallback = indice > 0
+        call_logger = logger.bind(proveedor=proveedor["proveedor"], modelo=proveedor["modelo"], fallback=es_fallback)
+        call_logger.info("llm_call_started")
+        inicio = time.time()
+
+        try:
+            respuesta = litellm.completion(
+                model=proveedor["modelo"],
+                custom_llm_provider=proveedor["proveedor"],
+                api_key=proveedor["api_key"],
+                messages=_mensajes(system_prompt, transcripcion),
+                max_tokens=max_tokens,
+            )
+        except AuthenticationError as exc:
+            call_logger.error("llm_call_failed", error_type="AuthenticationError", error_msg=str(exc))
+            raise LLMServiceError(f"Clave de API invalida para {proveedor['proveedor']}: {exc}") from exc
+        except (RateLimitError, ServiceUnavailableError, Timeout) as exc:
+            # Problemas temporales del proveedor: merece la pena rotar.
+            latencia_ms = round((time.time() - inicio) * 1000, 1)
+            call_logger.warning(
+                "llm_call_failed_rotando", error_type=type(exc).__name__, error_msg=str(exc), latency_ms=latencia_ms
+            )
+            ultimo_error = exc
+            continue
+        except Exception as exc:  # noqa: BLE001 - lo convertimos todo a LLMServiceError mas abajo
+            latencia_ms = round((time.time() - inicio) * 1000, 1)
+            call_logger.warning(
+                "llm_call_failed_rotando", error_type=type(exc).__name__, error_msg=str(exc), latency_ms=latencia_ms
+            )
+            ultimo_error = exc
+            continue
+
+        latencia_ms = round((time.time() - inicio) * 1000, 1)
+        tokens_in = respuesta.usage.prompt_tokens
+        tokens_out = respuesta.usage.completion_tokens
+        coste_usd = calcular_coste_usd(proveedor["modelo"], tokens_in, tokens_out, respuesta_litellm=respuesta)
+        finish_reason = respuesta.choices[0].finish_reason
+
+        call_logger.info(
+            "llm_call_completed",
+            latency_ms=latencia_ms,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            cost_usd=coste_usd,
+            finish_reason=finish_reason,
+        )
+
+        return {
+            "estimation": respuesta.choices[0].message.content,
+            "model": proveedor["modelo"],
+            "provider": proveedor["proveedor"],
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "cost_usd": coste_usd,
+            "latency_ms": latencia_ms,
+            "finish_reason": finish_reason,
+            "fallback_used": es_fallback,
+        }
+
+    raise LLMServiceError(f"Fallaron todos los proveedores disponibles: {ultimo_error}") from ultimo_error
+
+
+def generar_estimacion_streaming(
+    system_prompt: str, transcripcion: str, max_tokens: int
+) -> tuple[Generator[str, None, None], dict]:
+    """Version en streaming: la respuesta se entrega trozo a trozo.
+
+    Devuelve DOS cosas:
+    1. Un generador de texto - se puede recorrer con un `for` normal, o
+       pasarselo directamente a `st.write_stream()` en Streamlit.
+    2. Un diccionario de metadatos, que EMPIEZA VACIO.
+
+    POR QUE UN DICCIONARIO VACIO
+    Un generador de Python solo puede entregar trozos de texto, uno a uno;
+    no puede "devolver" ademas un resultado aparte al final. Por eso usamos
+    este diccionario como un buzon: el generador lo va rellenando por
+    dentro mientras trabaja, y en cuanto se ha leido el generador POR
+    COMPLETO (hasta que no queda mas texto), el diccionario ya tiene los
+    datos reales de la llamada: modelo, proveedor, tokens, coste, latencia.
+
+    Ejemplo de uso en Streamlit:
+        generador, metadatos = generar_estimacion_streaming(prompt, texto)
+        respuesta_completa = st.write_stream(generador)  # esto agota el generador
+        # a partir de aqui, metadatos ya tiene los datos reales
+    """
+    settings = get_settings()
+    proveedores = _proveedores_en_orden(settings)
+    if not proveedores:
+        raise LLMServiceError("No hay ninguna clave de API configurada (ANTHROPIC_API_KEY / OPENAI_API_KEY)")
+
+    metadatos: dict = {}
+
+    def _generador() -> Generator[str, None, None]:
+        ultimo_error: Exception | None = None
+
+        for indice, proveedor in enumerate(proveedores):
+            es_fallback = indice > 0
+            call_logger = logger.bind(proveedor=proveedor["proveedor"], modelo=proveedor["modelo"], fallback=es_fallback)
+            call_logger.info("llm_call_started", streaming=True)
+            inicio = time.time()
+            trozos_recibidos: list = []
+
+            try:
+                stream = litellm.completion(
+                    model=proveedor["modelo"],
+                    custom_llm_provider=proveedor["proveedor"],
+                    api_key=proveedor["api_key"],
+                    messages=_mensajes(system_prompt, transcripcion),
+                    max_tokens=max_tokens,
+                    stream=True,
+                )
+                for trozo in stream:
+                    trozos_recibidos.append(trozo)
+                    texto = trozo.choices[0].delta.content
+                    if texto:
+                        yield texto
+            except AuthenticationError as exc:
+                call_logger.error("llm_call_failed", error_type="AuthenticationError", error_msg=str(exc))
+                raise LLMServiceError(f"Clave de API invalida para {proveedor['proveedor']}: {exc}") from exc
+            except Exception as exc:  # noqa: BLE001
+                if trozos_recibidos:
+                    # Ya habiamos empezado a mostrarle texto al usuario.
+                    # Cambiar de proveedor a mitad de una respuesta visible
+                    # confundiria mas que ayudaria, asi que aqui SI
+                    # propagamos el error en vez de rotar.
+                    call_logger.error("llm_call_failed_a_mitad", error_type=type(exc).__name__, error_msg=str(exc))
+                    raise LLMServiceError(f"La respuesta en streaming se interrumpio: {exc}") from exc
+                # Fallo antes de recibir nada: todavia podemos rotar de
+                # proveedor sin que el usuario note nada raro.
+                latencia_ms = round((time.time() - inicio) * 1000, 1)
+                call_logger.warning(
+                    "llm_call_failed_rotando", error_type=type(exc).__name__, error_msg=str(exc), latency_ms=latencia_ms
+                )
+                ultimo_error = exc
+                continue
+
+            # El stream termino sin errores: reconstruimos la respuesta
+            # completa a partir de los trozos para poder sacar el recuento
+            # REAL de tokens (litellm.stream_chunk_builder hace este trabajo).
+            latencia_ms = round((time.time() - inicio) * 1000, 1)
+            respuesta_completa = litellm.stream_chunk_builder(trozos_recibidos)
+            uso = respuesta_completa.usage if respuesta_completa else None
+            tokens_in = uso.prompt_tokens if uso else None
+            tokens_out = uso.completion_tokens if uso else None
+            coste_usd = (
+                calcular_coste_usd(proveedor["modelo"], tokens_in, tokens_out, respuesta_litellm=respuesta_completa)
+                if tokens_in is not None and tokens_out is not None
+                else None
+            )
+
+            metadatos.update(
+                {
+                    "model": proveedor["modelo"],
+                    "provider": proveedor["proveedor"],
+                    "tokens_in": tokens_in,
+                    "tokens_out": tokens_out,
+                    "cost_usd": coste_usd,
+                    "latency_ms": latencia_ms,
+                    "fallback_used": es_fallback,
+                }
+            )
+            call_logger.info(
+                "llm_call_completed", latency_ms=latencia_ms, tokens_in=tokens_in, tokens_out=tokens_out, cost_usd=coste_usd
+            )
+            return  # exito: no seguir probando el resto de proveedores
+
+        raise LLMServiceError(f"Fallaron todos los proveedores disponibles: {ultimo_error}") from ultimo_error
+
+    return _generador(), metadatos

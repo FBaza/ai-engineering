@@ -12,4 +12,9 @@ dependencies = [
     "anthropic>=0.40",
     "openai>=1.0",
     "python-dotenv>=1.0",
+    "litellm>=1.83",
+    "structlog>=24.0",
+    "redis>=5.0",
+    "streamlit>=1.40",
+    "sse-starlette>=2.0",
 ]

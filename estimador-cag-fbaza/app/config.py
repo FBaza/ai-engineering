@@ -13,9 +13,25 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str | None = None
     OPENAI_API_KEY: str | None = None
     LLM_PROVIDER: Literal["anthropic", "openai"] = "anthropic"
-    LLM_MODEL: str = "claude-haiku-4-5"
+
+    # Antes habia un solo LLM_MODEL que habia que cambiar a mano segun el
+    # proveedor. Ahora cada proveedor tiene su propio modelo por defecto, y
+    # el wrapper (llm_wrapper.py) usa el de LLM_PROVIDER como principal y el
+    # del otro proveedor como respaldo (fallback) si el principal falla.
+    ANTHROPIC_MODEL: str = "claude-haiku-4-5"
+    OPENAI_MODEL: str = "gpt-4o-mini"
+
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"
+
+    # Redis: donde vive el cache de respuestas (ver cache_service.py).
+    # "redis://localhost:6379" asume Redis corriendo en este mismo equipo,
+    # en el puerto por defecto (es lo que monta docker-compose.yml).
+    REDIS_URL: str = "redis://localhost:6379"
+    # Cuanto tiempo (en segundos) se conserva una respuesta en cache antes de
+    # caducar. 86400 segundos = 24 horas (recomendado en la leccion de
+    # cacheo: las transcripciones y el contexto CAG no cambian a menudo).
+    CACHE_TTL_SECONDS: int = 86400
 
     @model_validator(mode="after")
     def validar_clave_del_proveedor(self) -> "Settings":
