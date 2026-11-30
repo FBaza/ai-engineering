@@ -18,7 +18,9 @@ material-lidr/plataforma/sesion-03/02-ejercicio-wrapper-interfaz-conversacional-
 - Nivel 3 (reto propio): panel lateral con el system prompt, el contexto
   CAG inyectado, y metricas reales de la ultima llamada (modelo, tokens,
   coste aproximado, latencia, si vino de cache o de un proveedor de
-  respaldo).
+  respaldo); ademas, dos extras propios: elegir el proveedor (Anthropic u
+  OpenAI) sin tocar el .env ni reiniciar la app, y un boton para empezar
+  una conversacion nueva sin recargar la pagina.
 
 QUE NO HACE ESTE ARCHIVO (a proposito)
 El wrapper de abstraccion de proveedores, el cache y el logging NO estan
@@ -63,13 +65,49 @@ if "ultima_llamada" not in st.session_state:
     # no se ha hecho ninguna llamada.
     st.session_state.ultima_llamada = None
 
+if "proveedor_elegido" not in st.session_state:
+    # Proveedor que se usara como PRINCIPAL en la proxima llamada (extra
+    # del Nivel 3). Empieza con el que diga el .env (LLM_PROVIDER), pero el
+    # usuario puede cambiarlo desde el panel lateral sin tocar el .env ni
+    # reiniciar la aplicacion - util para comparar Anthropic y OpenAI.
+    st.session_state.proveedor_elegido = get_settings().LLM_PROVIDER
+
 
 # --- Panel lateral (Nivel 3): contexto y metricas -----------------------
 with st.sidebar:
     st.header("🔍 Contexto y métricas")
 
     settings = get_settings()
-    st.markdown(f"**Proveedor configurado:** `{settings.LLM_PROVIDER}`")
+
+    # EXTRA del Nivel 3: selector de proveedor. Solo se ofrecen las
+    # opciones que tengan clave de API configurada - no tiene sentido medio
+    # ofrecer un proveedor que va a fallar seguro.
+    proveedores_con_clave = [
+        p for p, clave in [("anthropic", settings.ANTHROPIC_API_KEY), ("openai", settings.OPENAI_API_KEY)] if clave
+    ]
+    if len(proveedores_con_clave) > 1:
+        st.session_state.proveedor_elegido = st.radio(
+            "Proveedor para la próxima llamada",
+            options=proveedores_con_clave,
+            index=proveedores_con_clave.index(st.session_state.proveedor_elegido)
+            if st.session_state.proveedor_elegido in proveedores_con_clave
+            else 0,
+            help="Cambia qué proveedor se usa primero, sin tocar el .env ni reiniciar la app.",
+        )
+    else:
+        # Solo hay una clave configurada (hoy, solo Anthropic): no tiene
+        # sentido mostrar un selector con una sola opción util.
+        st.markdown(f"**Proveedor configurado:** `{settings.LLM_PROVIDER}`")
+        st.caption(
+            "El selector aparecerá aquí en cuanto haya una segunda clave de API "
+            "configurada (ANTHROPIC_API_KEY y OPENAI_API_KEY a la vez)."
+        )
+
+    # EXTRA del Nivel 3: nueva conversación, sin recargar la página a mano.
+    if st.button("🆕 Nueva conversación"):
+        st.session_state.messages = []
+        st.session_state.ultima_llamada = None
+        st.rerun()
 
     with st.expander("System prompt activo (solo lectura)"):
         # El mismo prompt que usa el endpoint FastAPI /api/v1/estimate - se
@@ -144,7 +182,9 @@ if transcripcion:
             # entero (mostrando cada trozo de texto a medida que llega,
             # que es justo lo que pide el Nivel 2) y lo devuelve ya unido
             # en una sola cadena de texto al terminar.
-            generador, metadatos = generate_estimation_streaming(transcripcion)
+            generador, metadatos = generate_estimation_streaming(
+                transcripcion, proveedor_preferido=st.session_state.proveedor_elegido
+            )
             respuesta_completa = st.write_stream(generador)
         except LLMServiceError as exc:
             # Si fallan TODOS los proveedores disponibles (o la clave de

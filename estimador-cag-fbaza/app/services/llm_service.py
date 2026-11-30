@@ -41,15 +41,20 @@ def _obtener_cache() -> CacheService:
     return _cache
 
 
-def _modelo_principal(settings: Settings) -> str:
-    """El modelo del proveedor configurado como principal (LLM_PROVIDER).
+def _modelo_principal(settings: Settings, proveedor_preferido: str | None = None) -> str:
+    """El modelo del proveedor principal: el elegido en LLM_PROVIDER (.env),
+    o el que pida `proveedor_preferido` si se indica uno (lo usa el
+    selector de proveedor del Nivel 3 en streamlit_app.py).
 
     Se usa como parte de la clave del cache: si cambia el proveedor
-    principal en el .env, las entradas de cache antiguas quedan huerfanas
+    principal, las entradas de cache antiguas quedan huerfanas
     automaticamente (invalidacion implicita, ver apunte de la leccion de
-    cacheo).
+    cacheo) - con el selector, esto significa que cada proveedor tiene su
+    propio cache separado, lo cual es justo lo que se quiere: son
+    respuestas de modelos distintos, no deberian mezclarse.
     """
-    return settings.ANTHROPIC_MODEL if settings.LLM_PROVIDER == "anthropic" else settings.OPENAI_MODEL
+    proveedor = proveedor_preferido or settings.LLM_PROVIDER
+    return settings.ANTHROPIC_MODEL if proveedor == "anthropic" else settings.OPENAI_MODEL
 
 
 def build_system_prompt() -> str:
@@ -78,11 +83,15 @@ def build_system_prompt() -> str:
     )
 
 
-def generate_estimation(transcription: str) -> dict:
-    """Llama al LLM (con cache y fallback) y devuelve la estimacion con sus metadatos."""
+def generate_estimation(transcription: str, proveedor_preferido: str | None = None) -> dict:
+    """Llama al LLM (con cache y fallback) y devuelve la estimacion con sus metadatos.
+
+    `proveedor_preferido` ("anthropic"/"openai"/None): fuerza cual se
+    intenta primero para esta llamada, sin tocar el .env.
+    """
     system_prompt = build_system_prompt()
     settings = get_settings()
-    modelo = _modelo_principal(settings)
+    modelo = _modelo_principal(settings, proveedor_preferido)
     cache = _obtener_cache()
 
     en_cache = cache.buscar(transcription, modelo, system_prompt)
@@ -90,7 +99,9 @@ def generate_estimation(transcription: str) -> dict:
         logger.info("cache_hit", modelo=modelo)
         return {**en_cache, "cache_hit": True}
 
-    resultado = llm_wrapper.generar_estimacion_completa(system_prompt, transcription, max_tokens=MAX_TOKENS)
+    resultado = llm_wrapper.generar_estimacion_completa(
+        system_prompt, transcription, max_tokens=MAX_TOKENS, proveedor_preferido=proveedor_preferido
+    )
     resultado["cache_hit"] = False
 
     # Solo se guarda en cache si NO vino de un fallback: si el proveedor
@@ -103,17 +114,22 @@ def generate_estimation(transcription: str) -> dict:
     return resultado
 
 
-def generate_estimation_streaming(transcription: str) -> tuple[Generator[str, None, None], dict]:
+def generate_estimation_streaming(
+    transcription: str, proveedor_preferido: str | None = None
+) -> tuple[Generator[str, None, None], dict]:
     """Version en streaming de generate_estimation().
 
     Mismo contrato "generador + diccionario de metadatos" que
     llm_wrapper.generar_estimacion_streaming (ver los comentarios alli): el
     diccionario de metadatos esta vacio al principio y se rellena solo
     cuando el generador se ha consumido ENTERO.
+
+    `proveedor_preferido` ("anthropic"/"openai"/None): igual que en
+    generate_estimation.
     """
     system_prompt = build_system_prompt()
     settings = get_settings()
-    modelo = _modelo_principal(settings)
+    modelo = _modelo_principal(settings, proveedor_preferido)
     cache = _obtener_cache()
     metadatos: dict = {}
 
@@ -132,7 +148,7 @@ def generate_estimation_streaming(transcription: str) -> tuple[Generator[str, No
         return _generador_desde_cache(), metadatos
 
     generador_wrapper, metadatos_wrapper = llm_wrapper.generar_estimacion_streaming(
-        system_prompt, transcription, max_tokens=MAX_TOKENS
+        system_prompt, transcription, max_tokens=MAX_TOKENS, proveedor_preferido=proveedor_preferido
     )
     texto_recibido: list[str] = []
 

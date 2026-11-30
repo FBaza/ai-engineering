@@ -48,20 +48,29 @@ class LLMServiceError(Exception):
     """
 
 
-def _proveedores_en_orden(settings: Settings) -> list[dict]:
+def _proveedores_en_orden(settings: Settings, proveedor_preferido: str | None = None) -> list[dict]:
     """Construye la lista de proveedores a intentar, principal primero.
 
-    El proveedor elegido en LLM_PROVIDER (.env) va primero. El otro
-    proveedor se añade como respaldo (fallback) SOLO si tiene su propia
-    clave de API configurada - si no la tiene, no lo intentamos siquiera,
-    porque fallaria seguro y solo añadiria ruido a los logs.
+    Por defecto, el proveedor elegido en LLM_PROVIDER (.env) va primero.
+    `proveedor_preferido` permite que QUIEN LLAMA decida, para esta llamada
+    en concreto, cual quiere como principal - sin tocar el .env ni
+    reiniciar nada (lo usa el selector de proveedor del Nivel 3 en
+    streamlit_app.py, para comparar Anthropic y OpenAI sin salir de la app).
+
+    El otro proveedor se añade como respaldo (fallback) SOLO si tiene su
+    propia clave de API configurada - si no la tiene, no lo intentamos
+    siquiera, porque fallaria seguro y solo añadiria ruido a los logs. Esto
+    tambien significa que, si se pide un `proveedor_preferido` sin clave
+    configurada, se usa en su lugar el que si tenga clave (nunca se
+    devuelve una lista vacia por elegir mal en el selector).
     """
+    principal = proveedor_preferido or settings.LLM_PROVIDER
     candidatos = [
         {"proveedor": "anthropic", "modelo": settings.ANTHROPIC_MODEL, "api_key": settings.ANTHROPIC_API_KEY},
         {"proveedor": "openai", "modelo": settings.OPENAI_MODEL, "api_key": settings.OPENAI_API_KEY},
     ]
-    # Ordena para que el proveedor principal (LLM_PROVIDER) quede primero.
-    candidatos.sort(key=lambda c: c["proveedor"] != settings.LLM_PROVIDER)
+    # Ordena para que el proveedor principal quede primero.
+    candidatos.sort(key=lambda c: c["proveedor"] != principal)
     return [c for c in candidatos if c["api_key"]]
 
 
@@ -72,7 +81,9 @@ def _mensajes(system_prompt: str, transcripcion: str) -> list[dict]:
     ]
 
 
-def generar_estimacion_completa(system_prompt: str, transcripcion: str, max_tokens: int) -> dict:
+def generar_estimacion_completa(
+    system_prompt: str, transcripcion: str, max_tokens: int, proveedor_preferido: str | None = None
+) -> dict:
     """Pide una estimacion al LLM y espera la respuesta COMPLETA (sin streaming).
 
     Recorre los proveedores disponibles en orden. Si el principal falla
@@ -85,9 +96,12 @@ def generar_estimacion_completa(system_prompt: str, transcripcion: str, max_toke
     `max_tokens` limita cuanto puede generar el modelo como maximo. Es una
     decision de negocio (cuanto puede llegar a medir una estimacion), por
     eso la decide quien llama (llm_service.py), no este wrapper.
+
+    `proveedor_preferido` ("anthropic"/"openai"/None): fuerza cual se
+    intenta primero para ESTA llamada. None usa el de LLM_PROVIDER (.env).
     """
     settings = get_settings()
-    proveedores = _proveedores_en_orden(settings)
+    proveedores = _proveedores_en_orden(settings, proveedor_preferido)
     if not proveedores:
         raise LLMServiceError("No hay ninguna clave de API configurada (ANTHROPIC_API_KEY / OPENAI_API_KEY)")
 
@@ -157,7 +171,7 @@ def generar_estimacion_completa(system_prompt: str, transcripcion: str, max_toke
 
 
 def generar_estimacion_streaming(
-    system_prompt: str, transcripcion: str, max_tokens: int
+    system_prompt: str, transcripcion: str, max_tokens: int, proveedor_preferido: str | None = None
 ) -> tuple[Generator[str, None, None], dict]:
     """Version en streaming: la respuesta se entrega trozo a trozo.
 
@@ -178,9 +192,12 @@ def generar_estimacion_streaming(
         generador, metadatos = generar_estimacion_streaming(prompt, texto)
         respuesta_completa = st.write_stream(generador)  # esto agota el generador
         # a partir de aqui, metadatos ya tiene los datos reales
+
+    `proveedor_preferido` ("anthropic"/"openai"/None): igual que en
+    generar_estimacion_completa - fuerza cual se intenta primero.
     """
     settings = get_settings()
-    proveedores = _proveedores_en_orden(settings)
+    proveedores = _proveedores_en_orden(settings, proveedor_preferido)
     if not proveedores:
         raise LLMServiceError("No hay ninguna clave de API configurada (ANTHROPIC_API_KEY / OPENAI_API_KEY)")
 
