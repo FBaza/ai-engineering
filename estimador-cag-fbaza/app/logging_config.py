@@ -40,6 +40,14 @@ def configure_logging() -> None:
     shared_processors = [
         structlog.processors.add_log_level,  # añade el nivel: info/warning/error
         structlog.processors.TimeStamper(fmt="iso"),  # añade la fecha/hora exacta
+        # Archivo + linea desde donde se llamo a logger.info()/.warning()/etc.
+        # Sin esto, un evento repetido en varios sitios (p. ej. "cache_hit" en
+        # llm_service.py) no se puede distinguir de donde salio exactamente -
+        # comentario del profesor en la Sesion 3 en directo (2026-12-01),
+        # pendiente desde entonces (ver BACKLOG.md).
+        structlog.processors.CallsiteParameterAdder(
+            {structlog.processors.CallsiteParameter.FILENAME, structlog.processors.CallsiteParameter.LINENO}
+        ),
     ]
 
     if os.environ.get("APP_ENV") == "production":
