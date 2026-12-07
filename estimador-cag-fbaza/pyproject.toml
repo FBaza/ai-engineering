@@ -1,7 +1,7 @@
 [project]
 name = "estimador-cag"
 version = "0.1.0"
-description = "Servicio de estimacion de software a partir de transcripciones de reunion, con arquitectura CAG (contexto estatico inyectado en el prompt)"
+description = "Servicio de estimacion de software a partir de una descripcion tipada del proyecto, con prompts versionados en plantillas Jinja2"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,4 +17,13 @@ dependencies = [
     "redis>=5.0",
     "streamlit>=1.40",
     "sse-starlette>=2.0",
+    "jinja2>=3.1.6",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

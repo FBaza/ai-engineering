@@ -1,10 +1,13 @@
-"""Interfaz conversacional (Streamlit) para el estimador de software - Sesion 3.
+"""Interfaz de producto (Streamlit) para el estimador de software - Sesion 4.
 
 QUE HACE ESTE ARCHIVO
-Es la cara visible del proyecto: una pagina de chat donde pegas la
-transcripcion de una reunion y recibes la estimacion generada por el LLM,
-viendola "escribirse" en tiempo real (streaming), en vez de esperar a que
-este completa.
+Es la cara visible del proyecto: un formulario con campos tipados
+(descripcion, tipo de proyecto, nivel de detalle, formato de salida) que
+produce una estimacion generada por el LLM. Sustituye al chat de la
+Sesion 3 (textarea libre + historial de conversacion): el espacio de
+tareas es acotado (siempre "estimar un proyecto de software"), y un
+formulario tipado da mejor producto que un chat para ese caso - ver la
+leccion "Del chat a la interfaz de producto" de esta sesion.
 
 COMO SE EJECUTA
     streamlit run streamlit_app.py
@@ -12,31 +15,30 @@ COMO SE EJECUTA
 streamlit run streamlit_app.py`)
 
 NIVELES DEL EJERCICIO (ver el documento de niveles en
-material-lidr/plataforma/sesion-03/02-ejercicio-wrapper-interfaz-conversacional-niveles.md):
-- Nivel 1 (obligatorio): chat basico, con historial.
-- Nivel 2 (obligatorio): la respuesta se muestra en streaming.
-- Nivel 3 (reto propio): panel lateral con el system prompt, el contexto
-  CAG inyectado, y metricas reales de la ultima llamada (modelo, tokens,
-  coste aproximado, latencia, si vino de cache o de un proveedor de
-  respaldo); ademas, dos extras propios: elegir el proveedor (Anthropic u
-  OpenAI) sin tocar el .env ni reiniciar la app, y un boton para empezar
-  una conversacion nueva sin recargar la pagina.
+material-lidr/plataforma/sesion-04/02-ejercicio-del-chat-a-la-interfaz-de-producto-niveles.md):
+- Nivel 1 (obligatorio): formulario tipado -> EstimationRequest -> estimacion.
+- Nivel 3 (reto propio, heredado de la Sesion 3): panel lateral con el
+  prompt renderizado y metricas reales de la ultima llamada (modelo,
+  tokens, coste aproximado, latencia, si vino de cache o de un proveedor
+  de respaldo); selector de proveedor (Anthropic u OpenAI) sin tocar el
+  .env ni reiniciar la app.
 
 QUE NO HACE ESTE ARCHIVO (a proposito)
-El wrapper de abstraccion de proveedores, el cache y el logging NO estan
-aqui: viven en app/services/llm_wrapper.py, app/services/cache_service.py
-y app/logging_config.py. Este archivo solo se encarga de la PANTALLA; toda
-la logica de "como conseguir la estimacion" esta en app/services/, igual
-que la usa el endpoint de FastAPI. Asi evitamos tener la misma logica
-escrita dos veces.
+El wrapper de abstraccion de proveedores, el cache, el logging y el
+renderizado de prompts NO estan aqui: viven en app/services/llm_wrapper.py,
+app/services/cache_service.py, app/logging_config.py y app/prompts/. Este
+archivo solo se encarga de la PANTALLA; toda la logica de "como conseguir
+la estimacion" esta en app/services/ y app/prompts/, igual que la usa el
+endpoint de FastAPI. Asi evitamos tener la misma logica escrita dos veces.
 """
 
 import streamlit as st
 
 from app.config import get_settings
-from app.context.examples import ESTIMATION_EXAMPLES, format_examples_for_prompt
 from app.logging_config import configure_logging
-from app.services.llm_service import LLMServiceError, build_system_prompt, generate_estimation_streaming
+from app.prompts.loader import render_estimation_prompt
+from app.schemas.estimation import DetailLevel, EstimationRequest, OutputFormat, ProjectType
+from app.services.llm_service import LLMServiceError, generate_estimation_streaming
 
 # Sin esto, structlog usa su configuracion por defecto y nunca aplica
 # APP_ENV (JSON en produccion) ni LOG_LEVEL. Streamlit vuelve a ejecutar
@@ -45,32 +47,42 @@ from app.services.llm_service import LLMServiceError, build_system_prompt, gener
 configure_logging()
 
 # --- Configuracion basica de la pagina ---------------------------------
-# layout="wide" deja mas sitio horizontal, para que el panel lateral del
-# Nivel 3 no quede demasiado apretado.
-st.set_page_config(page_title="Estimador CAG — Chat", page_icon="🧮", layout="wide")
+st.set_page_config(page_title="Estimador CAG — Formulario", page_icon="🧮", layout="wide")
 
 st.title("🧮 Estimador de software (CAG)")
 st.caption(
-    "Pega la transcripcion de una reunion con un cliente y recibe una estimacion "
-    "de horas, coste y equipo recomendado, generada por IA."
+    "Describe el proyecto a estimar, elige el tipo, el nivel de detalle y el formato de "
+    "salida, y recibe una estimacion de horas, coste y equipo recomendado generada por IA."
 )
+
+# --- Textos legibles para los enums (los valores internos son los que usa la API) -----
+PROJECT_TYPE_LABELS = {
+    ProjectType.MOBILE_APP: "App móvil",
+    ProjectType.WEB_SAAS: "Web / SaaS",
+    ProjectType.INTERNAL_TOOL: "Herramienta interna",
+    ProjectType.DATA_PIPELINE: "Pipeline de datos",
+}
+DETAIL_LEVEL_LABELS = {
+    DetailLevel.SUMMARY: "Resumen (solo totales)",
+    DetailLevel.MEDIUM: "Medio (fases o partidas principales)",
+    DetailLevel.DETAILED: "Detallado (con asunciones por fase)",
+}
+OUTPUT_FORMAT_LABELS = {
+    OutputFormat.PHASES_TABLE: "Tabla de fases",
+    OutputFormat.LINE_ITEMS: "Lista de partidas",
+    OutputFormat.NARRATIVE: "Narrativo",
+}
 
 
 # --- Estado de la sesion -------------------------------------------------
-# IMPORTANTE sobre Streamlit: cada vez que el usuario interactua con la
-# pagina (escribe un mensaje, por ejemplo), Streamlit vuelve a ejecutar
-# ESTE ARCHIVO ENTERO de arriba a abajo. Si no guardaramos el historial en
-# `st.session_state`, se perderia la conversacion en cada interaccion.
-# `st.session_state` es la unica parte que SI sobrevive entre una
-# ejecucion y la siguiente, dentro de la misma sesion del navegador.
-if "messages" not in st.session_state:
-    st.session_state.messages = []  # lista de {"role": "user"/"assistant", "content": texto}
+# `st.session_state` es la unica parte que sobrevive entre una ejecucion
+# del script y la siguiente (Streamlit vuelve a ejecutar todo el archivo
+# en cada interaccion del usuario).
+if "ultimo_resultado" not in st.session_state:
+    st.session_state.ultimo_resultado = None  # dict de EstimationResponse de la ultima llamada
 
-if "ultima_llamada" not in st.session_state:
-    # Aqui se guardan las metricas de la ULTIMA llamada al LLM, para
-    # mostrarlas en el panel lateral (Nivel 3). Empieza vacio porque todavia
-    # no se ha hecho ninguna llamada.
-    st.session_state.ultima_llamada = None
+if "ultimo_prompt" not in st.session_state:
+    st.session_state.ultimo_prompt = None  # {"system": ..., "user": ..., "version": ...}
 
 if "proveedor_elegido" not in st.session_state:
     # Proveedor que se usara como PRINCIPAL en la proxima llamada (extra
@@ -87,8 +99,7 @@ with st.sidebar:
     settings = get_settings()
 
     # EXTRA del Nivel 3: selector de proveedor. Solo se ofrecen las
-    # opciones que tengan clave de API configurada - no tiene sentido medio
-    # ofrecer un proveedor que va a fallar seguro.
+    # opciones que tengan clave de API configurada.
     proveedores_con_clave = [
         p for p, clave in [("anthropic", settings.ANTHROPIC_API_KEY), ("openai", settings.OPENAI_API_KEY)] if clave
     ]
@@ -102,45 +113,24 @@ with st.sidebar:
             help="Cambia qué proveedor se usa primero, sin tocar el .env ni reiniciar la app.",
         )
     else:
-        # Solo hay una clave configurada (hoy, solo Anthropic): no tiene
-        # sentido mostrar un selector con una sola opción util.
         st.markdown(f"**Proveedor configurado:** `{settings.LLM_PROVIDER}`")
         st.caption(
             "El selector aparecerá aquí en cuanto haya una segunda clave de API "
             "configurada (ANTHROPIC_API_KEY y OPENAI_API_KEY a la vez)."
         )
 
-    # EXTRA del Nivel 3: nueva conversación, sin recargar la página a mano.
-    if st.button("🆕 Nueva conversación"):
-        st.session_state.messages = []
-        st.session_state.ultima_llamada = None
-        st.rerun()
-
-    with st.expander("System prompt activo (solo lectura)"):
-        # El mismo prompt que usa el endpoint FastAPI /api/v1/estimate - se
-        # muestra tal cual, sin que se pueda editar desde aqui, porque el
-        # enunciado pide que sea "el mismo system prompt que usas en tu
-        # endpoint CAG".
-        st.text_area(
-            label="",
-            value=build_system_prompt(),
-            height=200,
-            disabled=True,
-            label_visibility="collapsed",
-        )
-
-    with st.expander("Contexto estático inyectado (ejemplos CAG)"):
-        st.caption(
-            "Estos son los ejemplos de estimaciones previas que viajan dentro del "
-            "system prompt en CADA llamada (arquitectura CAG: todo el contexto se "
-            "inyecta siempre, no se busca nada en tiempo real)."
-        )
-        st.code(format_examples_for_prompt(ESTIMATION_EXAMPLES), language="markdown")
+    with st.expander("Prompt renderizado (última llamada)"):
+        if st.session_state.ultimo_prompt is None:
+            st.caption("Todavía no se ha generado ninguna estimación.")
+        else:
+            st.caption(f"Versión de plantilla: `{st.session_state.ultimo_prompt['version']}`")
+            st.text_area("system", value=st.session_state.ultimo_prompt["system"], height=200, disabled=True)
+            st.text_area("user", value=st.session_state.ultimo_prompt["user"], height=120, disabled=True)
 
     st.subheader("📊 Última llamada")
-    ultima = st.session_state.ultima_llamada
+    ultima = st.session_state.ultimo_resultado
     if ultima is None:
-        st.info("Todavía no se ha hecho ninguna llamada. Escribe un mensaje para empezar.")
+        st.info("Todavía no se ha hecho ninguna llamada. Rellena el formulario para empezar.")
     else:
         columna_1, columna_2 = st.columns(2)
         with columna_1:
@@ -159,66 +149,72 @@ with st.sidebar:
         if ultima.get("fallback_used"):
             etiquetas.append("↪️ Proveedor de respaldo (fallback)")
         for etiqueta in etiquetas:
-            # IMPORTANTE: if/else normal, no un operador ternario de una sola
-            # linea. Un ternario aqui seria una expresion "suelta" (su
-            # resultado no se guarda en ninguna variable), y la "magia" de
-            # Streamlit muestra en pantalla CUALQUIER expresion suelta del
-            # script - en este caso, el objeto interno que devuelve
-            # st.success()/st.warning(), con pinta de bloque de depuracion.
-            # Un if/else normal no tiene ese problema: no es una expresion.
+            # if/else normal, no un operador ternario de una sola linea
+            # (ver fix de la Sesion 3: un ternario "suelto" aqui activa las
+            # magic commands de Streamlit y muestra el objeto interno).
             if "respaldo" in etiqueta:
                 st.warning(etiqueta)
             else:
                 st.success(etiqueta)
 
 
-# --- Historial de la conversación (Nivel 1) ------------------------------
-# Se vuelve a dibujar en cada ejecución del script, a partir de lo que ya
-# hay guardado en session_state - así el historial se ve siempre completo,
-# no solo el último mensaje.
-for mensaje in st.session_state.messages:
-    with st.chat_message(mensaje["role"]):
-        st.markdown(mensaje["content"])
+# --- Formulario tipado (Nivel 1) ------------------------------------------
+with st.form("estimation_form"):
+    description = st.text_area(
+        "Descripción del proyecto",
+        placeholder="Describe el proyecto a estimar: qué necesita el cliente, alcance, restricciones conocidas...",
+        height=150,
+        max_chars=2000,
+    )
+    columna_a, columna_b, columna_c = st.columns(3)
+    with columna_a:
+        project_type = st.selectbox(
+            "Tipo de proyecto", options=list(ProjectType), format_func=lambda v: PROJECT_TYPE_LABELS[v]
+        )
+    with columna_b:
+        detail_level = st.selectbox(
+            "Nivel de detalle", options=list(DetailLevel), format_func=lambda v: DETAIL_LEVEL_LABELS[v]
+        )
+    with columna_c:
+        output_format = st.selectbox(
+            "Formato de salida", options=list(OutputFormat), format_func=lambda v: OUTPUT_FORMAT_LABELS[v]
+        )
 
+    enviado = st.form_submit_button("Generar estimación")
 
-# --- Entrada nueva del usuario (Nivel 1 + Nivel 2) -----------------------
-transcripcion = st.chat_input("Pega aquí la transcripción de la reunión...")
+if enviado:
+    if len(description.strip()) < 20:
+        st.error("La descripción debe tener al menos 20 caracteres.")
+    else:
+        request = EstimationRequest(
+            description=description,
+            project_type=project_type,
+            detail_level=detail_level,
+            output_format=output_format,
+        )
+        # Renderizado aparte, solo para poder mostrarlo en el panel lateral
+        # (generate_estimation_streaming lo vuelve a renderizar por dentro;
+        # es una operacion en memoria, sin coste real frente a la llamada
+        # al LLM que viene despues).
+        system_prompt, user_prompt = render_estimation_prompt(request)
+        st.session_state.ultimo_prompt = {"system": system_prompt, "user": user_prompt, "version": "v1"}
 
-if transcripcion:
-    # 1) Mostrar y guardar el mensaje del usuario.
-    st.session_state.messages.append({"role": "user", "content": transcripcion})
-    with st.chat_message("user"):
-        st.markdown(transcripcion)
-
-    # 2) Pedir la estimación al LLM y mostrarla en streaming.
-    with st.chat_message("assistant"):
+        st.subheader("Resultado")
         try:
-            # generate_estimation_streaming devuelve DOS cosas: un
-            # generador de texto y un diccionario de metadatos que
-            # empieza vacío. `st.write_stream` consume el generador
-            # entero (mostrando cada trozo de texto a medida que llega,
-            # que es justo lo que pide el Nivel 2) y lo devuelve ya unido
-            # en una sola cadena de texto al terminar.
             generador, metadatos = generate_estimation_streaming(
-                transcripcion, proveedor_preferido=st.session_state.proveedor_elegido
+                request, proveedor_preferido=st.session_state.proveedor_elegido
             )
-            respuesta_completa = st.write_stream(generador)
+            st.write_stream(generador)
         except LLMServiceError as exc:
-            # Si fallan TODOS los proveedores disponibles (o la clave de
-            # API está mal configurada), se avisa aquí en vez de dejar que
-            # la aplicación se rompa con un error feo de Python.
-            respuesta_completa = f"⚠️ No se pudo generar la estimación: {exc}"
-            st.error(respuesta_completa)
+            st.error(f"⚠️ No se pudo generar la estimación: {exc}")
             metadatos = {}
 
-    # 3) Guardar la respuesta en el historial y actualizar las métricas
-    #    del panel lateral (solo si la llamada fue bien: `metadatos` llega
-    #    vacío si hubo un error, porque el generador no llegó a terminar).
-    st.session_state.messages.append({"role": "assistant", "content": respuesta_completa})
-    if metadatos:
-        st.session_state.ultima_llamada = metadatos
-        # Fuerza a Streamlit a volver a ejecutar el script una vez más,
-        # para que el panel lateral (que ya se dibujó más arriba, antes de
-        # tener estas métricas nuevas) se actualice con los datos de esta
-        # llamada sin tener que esperar a la siguiente interacción.
-        st.rerun()
+        if metadatos:
+            st.session_state.ultimo_resultado = metadatos
+            # Para que el panel lateral (dibujado antes de tener estas
+            # metricas) se actualice ya, sin esperar a la siguiente
+            # interaccion.
+            st.rerun()
+elif st.session_state.ultimo_resultado is not None:
+    st.subheader("Resultado")
+    st.markdown(st.session_state.ultimo_resultado["text"])

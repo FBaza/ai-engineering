@@ -15,9 +15,9 @@ get_settings()
 app = FastAPI(
     title="Estimador CAG",
     description=(
-        "Servicio que recibe la transcripcion de una reunion y devuelve una "
-        "estimacion de software generada por un LLM, con arquitectura CAG "
-        "(contexto estatico inyectado en el prompt)."
+        "Servicio que recibe la descripcion tipada de un proyecto de software y "
+        "devuelve una estimacion generada por un LLM, con el prompt renderizado "
+        "desde plantillas Jinja2 versionadas (app/prompts/estimation/)."
     ),
     version="0.1.0",
 )

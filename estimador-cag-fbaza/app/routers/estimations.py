@@ -11,9 +11,14 @@ router = APIRouter(prefix="/api/v1", tags=["estimations"])
 
 @router.post("/estimate", response_model=EstimationResponse)
 async def create_estimation(request: EstimationRequest) -> EstimationResponse:
-    """Recibe la transcripcion de una reunion y devuelve una estimacion generada por el LLM."""
+    """Recibe la descripcion tipada de un proyecto y devuelve una estimacion generada por el LLM.
+
+    Desde la Sesion 4 el contrato es tipado (Pydantic: `EstimationRequest`),
+    no texto libre: el prompt se renderiza a partir de plantillas
+    versionadas (ver app/prompts/) en vez de construirse en este archivo.
+    """
     try:
-        resultado = generate_estimation(request.transcription)
+        resultado = generate_estimation(request)
     except LLMServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -39,7 +44,7 @@ async def create_estimation_stream(request: EstimationRequest) -> EventSourceRes
 
     async def eventos() -> AsyncGenerator[dict, None]:
         try:
-            generador, _metadatos = generate_estimation_streaming(request.transcription)
+            generador, _metadatos = generate_estimation_streaming(request)
             for trozo in generador:
                 # Cada "yield" aqui es un evento SSE: el navegador (o
                 # cualquier cliente con soporte de EventSource) lo recibe
