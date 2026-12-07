@@ -35,7 +35,14 @@ import streamlit as st
 
 from app.config import get_settings
 from app.context.examples import ESTIMATION_EXAMPLES, format_examples_for_prompt
+from app.logging_config import configure_logging
 from app.services.llm_service import LLMServiceError, build_system_prompt, generate_estimation_streaming
+
+# Sin esto, structlog usa su configuracion por defecto y nunca aplica
+# APP_ENV (JSON en produccion) ni LOG_LEVEL. Streamlit vuelve a ejecutar
+# este archivo entero en cada interaccion, pero volver a llamar a esto no
+# hace dano: solo fija la misma configuracion otra vez.
+configure_logging()
 
 # --- Configuracion basica de la pagina ---------------------------------
 # layout="wide" deja mas sitio horizontal, para que el panel lateral del
@@ -152,7 +159,17 @@ with st.sidebar:
         if ultima.get("fallback_used"):
             etiquetas.append("↪️ Proveedor de respaldo (fallback)")
         for etiqueta in etiquetas:
-            st.warning(etiqueta) if "respaldo" in etiqueta else st.success(etiqueta)
+            # IMPORTANTE: if/else normal, no un operador ternario de una sola
+            # linea. Un ternario aqui seria una expresion "suelta" (su
+            # resultado no se guarda en ninguna variable), y la "magia" de
+            # Streamlit muestra en pantalla CUALQUIER expresion suelta del
+            # script - en este caso, el objeto interno que devuelve
+            # st.success()/st.warning(), con pinta de bloque de depuracion.
+            # Un if/else normal no tiene ese problema: no es una expresion.
+            if "respaldo" in etiqueta:
+                st.warning(etiqueta)
+            else:
+                st.success(etiqueta)
 
 
 # --- Historial de la conversación (Nivel 1) ------------------------------

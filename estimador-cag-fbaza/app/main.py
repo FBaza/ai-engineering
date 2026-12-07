@@ -1,7 +1,12 @@
 from fastapi import FastAPI
 
 from app.config import get_settings
+from app.logging_config import configure_logging
 from app.routers import estimations
+
+# Antes del resto: sin esto, structlog usa su configuracion por defecto y
+# nunca aplica APP_ENV (JSON en produccion) ni LOG_LEVEL.
+configure_logging()
 
 # Fail fast: valida la configuracion (clave del proveedor, etc.) al arrancar
 # el servicio, no en la primera peticion real.
