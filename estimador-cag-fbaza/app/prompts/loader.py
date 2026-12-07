@@ -13,12 +13,16 @@ Ver la leccion de plantillas de prompts de la Sesion 4
 (material-lidr/plataforma/sesion-04/02-que-son-las-plantillas-de-prompts-apunte.md).
 """
 
+import hashlib
 from functools import lru_cache
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from app.logging_config import get_logger
 from app.schemas.estimation import EstimationRequest
+
+logger = get_logger(componente="prompt_loader")
 
 _PROMPTS_DIR = Path(__file__).parent / "estimation"
 
@@ -60,4 +64,13 @@ def render_estimation_prompt(request: EstimationRequest, version: str = "v1") ->
     contexto = {"request": request}
     system = entorno.get_template("system.j2").render(**contexto)
     user = entorno.get_template("user.j2").render(**contexto)
+
+    # Hash del contenido RENDERIZADO (no de la plantilla en disco): cambia
+    # si cambia cualquier campo de la peticion, lo que permite distinguir en
+    # logs/depuracion dos renders de la misma version que dieron prompts
+    # distintos (p. ej. por output_format), sin tener que volcar el prompt
+    # entero al log en cada llamada.
+    huella = hashlib.sha256((system + "\n" + user).encode()).hexdigest()[:12]
+    logger.info("prompt_rendered", prompt_version=version, content_hash=huella)
+
     return system, user

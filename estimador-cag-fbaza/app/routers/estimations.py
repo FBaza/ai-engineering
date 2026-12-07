@@ -1,24 +1,34 @@
 from collections.abc import AsyncGenerator
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sse_starlette.sse import EventSourceResponse
 
 from app.schemas.estimation import EstimationRequest, EstimationResponse
-from app.services.llm_service import LLMServiceError, generate_estimation, generate_estimation_streaming
+from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_estimation, generate_estimation_streaming
 
 router = APIRouter(prefix="/api/v1", tags=["estimations"])
 
 
 @router.post("/estimate", response_model=EstimationResponse)
-async def create_estimation(request: EstimationRequest) -> EstimationResponse:
+async def create_estimation(
+    request: EstimationRequest,
+    prompt_version: str = Query(
+        DEFAULT_PROMPT_VERSION, description="Version de la plantilla de prompt a usar (ver app/prompts/estimation/)"
+    ),
+) -> EstimationResponse:
     """Recibe la descripcion tipada de un proyecto y devuelve una estimacion generada por el LLM.
 
     Desde la Sesion 4 el contrato es tipado (Pydantic: `EstimationRequest`),
     no texto libre: el prompt se renderiza a partir de plantillas
     versionadas (ver app/prompts/) en vez de construirse en este archivo.
+    `?prompt_version=v2` permite comparar versiones de prompt sin tocar
+    codigo (Nivel 2, bonus).
     """
     try:
-        resultado = generate_estimation(request)
+        resultado = generate_estimation(request, prompt_version=prompt_version)
+    except ValueError as exc:
+        # render_estimation_prompt() lanza ValueError si la version no existe.
+        raise HTTPException(status_code=422, detail=str(exc))
     except LLMServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -26,7 +36,10 @@ async def create_estimation(request: EstimationRequest) -> EstimationResponse:
 
 
 @router.post("/estimate/stream")
-async def create_estimation_stream(request: EstimationRequest) -> EventSourceResponse:
+async def create_estimation_stream(
+    request: EstimationRequest,
+    prompt_version: str = Query(DEFAULT_PROMPT_VERSION, description="Version de la plantilla de prompt a usar"),
+) -> EventSourceResponse:
     """Misma estimacion que /estimate, pero en streaming (Server-Sent Events).
 
     PARA QUIEN ES ESTE ENDPOINT
@@ -44,7 +57,7 @@ async def create_estimation_stream(request: EstimationRequest) -> EventSourceRes
 
     async def eventos() -> AsyncGenerator[dict, None]:
         try:
-            generador, _metadatos = generate_estimation_streaming(request)
+            generador, _metadatos = generate_estimation_streaming(request, prompt_version=prompt_version)
             for trozo in generador:
                 # Cada "yield" aqui es un evento SSE: el navegador (o
                 # cualquier cliente con soporte de EventSource) lo recibe

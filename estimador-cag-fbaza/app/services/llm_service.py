@@ -26,7 +26,7 @@ __all__ = ["LLMServiceError", "generate_estimation", "generate_estimation_stream
 
 logger = get_logger(componente="llm_service")
 
-PROMPT_VERSION = "v1"
+DEFAULT_PROMPT_VERSION = "v1"
 
 # 2000-4000 tokens recomendado para estimaciones (ver apunte de arquitectura de
 # conversaciones): por debajo de eso la respuesta puede quedar truncada.
@@ -62,13 +62,19 @@ def _modelo_principal(settings: Settings, proveedor_preferido: str | None = None
     return settings.ANTHROPIC_MODEL if proveedor == "anthropic" else settings.OPENAI_MODEL
 
 
-def generate_estimation(request: EstimationRequest, proveedor_preferido: str | None = None) -> dict:
+def generate_estimation(
+    request: EstimationRequest, proveedor_preferido: str | None = None, prompt_version: str = DEFAULT_PROMPT_VERSION
+) -> dict:
     """Renderiza el prompt (system + user) y pide la estimacion al LLM (con cache y fallback).
 
     `proveedor_preferido` ("anthropic"/"openai"/None): fuerza cual se
     intenta primero para esta llamada, sin tocar el .env.
+
+    `prompt_version` ("v1"/"v2"...): que carpeta de app/prompts/estimation/
+    usar para renderizar. Cambiar de version no exige tocar este modulo ni
+    el wrapper; el endpoint la expone como query param (Nivel 2, bonus).
     """
-    system_prompt, user_prompt = render_estimation_prompt(request, version=PROMPT_VERSION)
+    system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
     settings = get_settings()
     modelo = _modelo_principal(settings, proveedor_preferido)
     cache = _obtener_cache()
@@ -83,7 +89,7 @@ def generate_estimation(request: EstimationRequest, proveedor_preferido: str | N
     )
     resultado = {
         "text": resultado_wrapper["estimation"],
-        "prompt_version": PROMPT_VERSION,
+        "prompt_version": prompt_version,
         "model": resultado_wrapper["model"],
         "provider": resultado_wrapper["provider"],
         "tokens_in": resultado_wrapper["tokens_in"],
@@ -105,7 +111,7 @@ def generate_estimation(request: EstimationRequest, proveedor_preferido: str | N
 
 
 def generate_estimation_streaming(
-    request: EstimationRequest, proveedor_preferido: str | None = None
+    request: EstimationRequest, proveedor_preferido: str | None = None, prompt_version: str = DEFAULT_PROMPT_VERSION
 ) -> tuple[Generator[str, None, None], dict]:
     """Version en streaming de generate_estimation().
 
@@ -114,10 +120,10 @@ def generate_estimation_streaming(
     diccionario de metadatos esta vacio al principio y se rellena solo
     cuando el generador se ha consumido ENTERO.
 
-    `proveedor_preferido` ("anthropic"/"openai"/None): igual que en
-    generate_estimation.
+    `proveedor_preferido` ("anthropic"/"openai"/None) y `prompt_version`
+    ("v1"/"v2"...): igual que en generate_estimation.
     """
-    system_prompt, user_prompt = render_estimation_prompt(request, version=PROMPT_VERSION)
+    system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
     settings = get_settings()
     modelo = _modelo_principal(settings, proveedor_preferido)
     cache = _obtener_cache()
@@ -151,7 +157,7 @@ def generate_estimation_streaming(
         # metadatos_wrapper ya tiene los datos reales (modelo, tokens,
         # coste, latencia...) rellenados por el wrapper.
         metadatos_wrapper["text"] = "".join(texto_recibido)
-        metadatos_wrapper["prompt_version"] = PROMPT_VERSION
+        metadatos_wrapper["prompt_version"] = prompt_version
         metadatos_wrapper["cache_hit"] = False
         if not metadatos_wrapper.get("fallback_used"):
             cache.guardar(user_prompt, modelo, system_prompt, metadatos_wrapper)

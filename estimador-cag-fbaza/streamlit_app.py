@@ -32,13 +32,17 @@ la estimacion" esta en app/services/ y app/prompts/, igual que la usa el
 endpoint de FastAPI. Asi evitamos tener la misma logica escrita dos veces.
 """
 
+from pathlib import Path
+
 import streamlit as st
 
 from app.config import get_settings
 from app.logging_config import configure_logging
 from app.prompts.loader import render_estimation_prompt
 from app.schemas.estimation import DetailLevel, EstimationRequest, OutputFormat, ProjectType
-from app.services.llm_service import LLMServiceError, generate_estimation_streaming
+from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_estimation_streaming
+
+_PROMPTS_ESTIMATION_DIR = Path(__file__).parent / "app" / "prompts" / "estimation"
 
 # Sin esto, structlog usa su configuracion por defecto y nunca aplica
 # APP_ENV (JSON en produccion) ni LOG_LEVEL. Streamlit vuelve a ejecutar
@@ -91,6 +95,11 @@ if "proveedor_elegido" not in st.session_state:
     # reiniciar la aplicacion - util para comparar Anthropic y OpenAI.
     st.session_state.proveedor_elegido = get_settings().LLM_PROVIDER
 
+if "prompt_version_elegida" not in st.session_state:
+    # Version de plantilla de prompt (Nivel 2, bonus): permite comparar
+    # v1/v2 sin tocar codigo, igual que el selector de proveedor de arriba.
+    st.session_state.prompt_version_elegida = DEFAULT_PROMPT_VERSION
+
 
 # --- Panel lateral (Nivel 3): contexto y metricas -----------------------
 with st.sidebar:
@@ -117,6 +126,17 @@ with st.sidebar:
         st.caption(
             "El selector aparecerá aquí en cuanto haya una segunda clave de API "
             "configurada (ANTHROPIC_API_KEY y OPENAI_API_KEY a la vez)."
+        )
+
+    versiones_disponibles = sorted(p.name for p in _PROMPTS_ESTIMATION_DIR.iterdir() if p.is_dir())
+    if len(versiones_disponibles) > 1:
+        st.session_state.prompt_version_elegida = st.radio(
+            "Versión de prompt",
+            options=versiones_disponibles,
+            index=versiones_disponibles.index(st.session_state.prompt_version_elegida)
+            if st.session_state.prompt_version_elegida in versiones_disponibles
+            else 0,
+            help="Qué carpeta de app/prompts/estimation/ usar para renderizar el prompt.",
         )
 
     with st.expander("Prompt renderizado (última llamada)"):
@@ -196,13 +216,14 @@ if enviado:
         # (generate_estimation_streaming lo vuelve a renderizar por dentro;
         # es una operacion en memoria, sin coste real frente a la llamada
         # al LLM que viene despues).
-        system_prompt, user_prompt = render_estimation_prompt(request)
-        st.session_state.ultimo_prompt = {"system": system_prompt, "user": user_prompt, "version": "v1"}
+        version_elegida = st.session_state.prompt_version_elegida
+        system_prompt, user_prompt = render_estimation_prompt(request, version=version_elegida)
+        st.session_state.ultimo_prompt = {"system": system_prompt, "user": user_prompt, "version": version_elegida}
 
         st.subheader("Resultado")
         try:
             generador, metadatos = generate_estimation_streaming(
-                request, proveedor_preferido=st.session_state.proveedor_elegido
+                request, proveedor_preferido=st.session_state.proveedor_elegido, prompt_version=version_elegida
             )
             st.write_stream(generador)
         except LLMServiceError as exc:

@@ -1,0 +1,14 @@
+## Project description
+
+{{ request.description }}
+
+**Project type:** {{ request.project_type.value }}
+{% if request.reference_projects %}
+
+## Reference projects
+
+Estos son proyectos similares ya ejecutados. Úsalos como referencia real para ajustar la estimación, además de los ejemplos del system prompt:
+{% for proyecto in request.reference_projects %}
+- **{{ proyecto.name }}**: {{ proyecto.summary }}{% if proyecto.actual_hours is not none %} (horas reales: {{ proyecto.actual_hours }}){% endif %}
+{% endfor %}
+{% endif %}
