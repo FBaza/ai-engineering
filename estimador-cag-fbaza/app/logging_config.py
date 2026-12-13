@@ -38,6 +38,11 @@ def configure_logging() -> None:
     # detras de otro, como una cadena de montaje: cada uno añade o cambia
     # algo antes de pasarlo al siguiente.
     shared_processors = [
+        # Vuelca en cada evento las variables puestas con bind_contextvars()
+        # (p. ej. request_id, ver llm_service.py): asi una misma peticion deja
+        # el mismo campo en el log del render del prompt, el del cache y el
+        # de la llamada al LLM, sin tener que pasarlo a mano por cada funcion.
+        structlog.contextvars.merge_contextvars,
         structlog.processors.add_log_level,  # añade el nivel: info/warning/error
         structlog.processors.TimeStamper(fmt="iso"),  # añade la fecha/hora exacta
         # Archivo + linea desde donde se llamo a logger.info()/.warning()/etc.

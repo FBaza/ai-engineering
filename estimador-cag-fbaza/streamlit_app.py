@@ -152,6 +152,7 @@ with st.sidebar:
     if ultima is None:
         st.info("Todavía no se ha hecho ninguna llamada. Rellena el formulario para empezar.")
     else:
+        st.caption(f"ID de petición (hilo de correlación en logs): `{ultima.get('request_id', '—')}`")
         columna_1, columna_2 = st.columns(2)
         with columna_1:
             st.metric("Modelo", ultima.get("model", "—"))

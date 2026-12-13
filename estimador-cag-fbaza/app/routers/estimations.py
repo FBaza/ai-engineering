@@ -57,7 +57,7 @@ async def create_estimation_stream(
 
     async def eventos() -> AsyncGenerator[dict, None]:
         try:
-            generador, _metadatos = generate_estimation_streaming(request, prompt_version=prompt_version)
+            generador, metadatos = generate_estimation_streaming(request, prompt_version=prompt_version)
             for trozo in generador:
                 # Cada "yield" aqui es un evento SSE: el navegador (o
                 # cualquier cliente con soporte de EventSource) lo recibe
@@ -68,6 +68,8 @@ async def create_estimation_stream(
             yield {"event": "estimation_error", "data": str(exc)}
             return
 
-        yield {"event": "estimation_done", "data": ""}
+        # `metadatos` ya esta rellenado (incluido request_id): el bucle de
+        # arriba agoto el generador por completo antes de llegar aqui.
+        yield {"event": "estimation_done", "data": metadatos.get("request_id", "")}
 
     return EventSourceResponse(eventos())

@@ -12,7 +12,10 @@ del negocio: renderizar el prompt (arriba) y el cache (abajo, delante del
 wrapper).
 """
 
+import uuid
 from collections.abc import Generator
+
+import structlog
 
 from app.config import Settings, get_settings
 from app.logging_config import get_logger
@@ -73,41 +76,52 @@ def generate_estimation(
     `prompt_version` ("v1"/"v2"...): que carpeta de app/prompts/estimation/
     usar para renderizar. Cambiar de version no exige tocar este modulo ni
     el wrapper; el endpoint la expone como query param (Nivel 2, bonus).
+
+    HILO DE CORRELACION (request_id)
+    Se genera un id corto por peticion y se ata a structlog con
+    `bind_contextvars`: todo log que se emita DENTRO de este `with` (el
+    render del prompt, el acierto/fallo de cache, la llamada al LLM en
+    llm_wrapper.py) lleva automaticamente el mismo `request_id`, sin tener
+    que pasarlo a mano por cada funcion. Antes, esas tres lineas de log
+    quedaban sueltas, sin nada que las uniera como una misma peticion.
     """
-    system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
-    settings = get_settings()
-    modelo = _modelo_principal(settings, proveedor_preferido)
-    cache = _obtener_cache()
+    request_id = uuid.uuid4().hex[:8]
+    with structlog.contextvars.bound_contextvars(request_id=request_id):
+        system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
+        settings = get_settings()
+        modelo = _modelo_principal(settings, proveedor_preferido)
+        cache = _obtener_cache()
 
-    en_cache = cache.buscar(user_prompt, modelo, system_prompt)
-    if en_cache is not None:
-        logger.info("cache_hit", modelo=modelo)
-        return {**en_cache, "cache_hit": True}
+        en_cache = cache.buscar(user_prompt, modelo, system_prompt)
+        if en_cache is not None:
+            logger.info("cache_hit", modelo=modelo)
+            return {**en_cache, "cache_hit": True, "request_id": request_id}
 
-    resultado_wrapper = llm_wrapper.generar_estimacion_completa(
-        system_prompt, user_prompt, max_tokens=MAX_TOKENS, proveedor_preferido=proveedor_preferido
-    )
-    resultado = {
-        "text": resultado_wrapper["estimation"],
-        "prompt_version": prompt_version,
-        "model": resultado_wrapper["model"],
-        "provider": resultado_wrapper["provider"],
-        "tokens_in": resultado_wrapper["tokens_in"],
-        "tokens_out": resultado_wrapper["tokens_out"],
-        "cost_usd": resultado_wrapper["cost_usd"],
-        "latency_ms": resultado_wrapper["latency_ms"],
-        "fallback_used": resultado_wrapper["fallback_used"],
-        "cache_hit": False,
-    }
+        resultado_wrapper = llm_wrapper.generar_estimacion_completa(
+            system_prompt, user_prompt, max_tokens=MAX_TOKENS, proveedor_preferido=proveedor_preferido
+        )
+        resultado = {
+            "text": resultado_wrapper["estimation"],
+            "prompt_version": prompt_version,
+            "model": resultado_wrapper["model"],
+            "provider": resultado_wrapper["provider"],
+            "tokens_in": resultado_wrapper["tokens_in"],
+            "tokens_out": resultado_wrapper["tokens_out"],
+            "cost_usd": resultado_wrapper["cost_usd"],
+            "latency_ms": resultado_wrapper["latency_ms"],
+            "fallback_used": resultado_wrapper["fallback_used"],
+            "cache_hit": False,
+            "request_id": request_id,
+        }
 
-    # Solo se guarda en cache si NO vino de un fallback: si el proveedor
-    # principal estaba caido, la proxima vez puede que ya funcione, y no
-    # queremos que esa proxima vez reciba (desde cache) una respuesta que
-    # en realidad generó el proveedor de respaldo.
-    if not resultado["fallback_used"]:
-        cache.guardar(user_prompt, modelo, system_prompt, resultado)
+        # Solo se guarda en cache si NO vino de un fallback: si el proveedor
+        # principal estaba caido, la proxima vez puede que ya funcione, y no
+        # queremos que esa proxima vez reciba (desde cache) una respuesta que
+        # en realidad generó el proveedor de respaldo.
+        if not resultado["fallback_used"]:
+            cache.guardar(user_prompt, modelo, system_prompt, resultado)
 
-    return resultado
+        return resultado
 
 
 def generate_estimation_streaming(
@@ -122,45 +136,71 @@ def generate_estimation_streaming(
 
     `proveedor_preferido` ("anthropic"/"openai"/None) y `prompt_version`
     ("v1"/"v2"...): igual que en generate_estimation.
+
+    HILO DE CORRELACION (request_id)
+    Mismo `request_id` que en generate_estimation (ver su docstring), con
+    una diferencia: aqui el trabajo real (la llamada al LLM) no ocurre al
+    invocar esta funcion, sino mas tarde, cuando quien llama CONSUME el
+    generador devuelto. Por eso el `request_id` se ata con
+    `bind_contextvars` (sin bloque `with`) y solo se desata (`unbind_...`)
+    cuando el generador termina de agotarse o si algo falla antes de
+    devolverlo - para que siga activo durante todo ese tiempo, no solo
+    durante esta llamada.
     """
-    system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
-    settings = get_settings()
-    modelo = _modelo_principal(settings, proveedor_preferido)
-    cache = _obtener_cache()
-    metadatos: dict = {}
+    request_id = uuid.uuid4().hex[:8]
+    structlog.contextvars.bind_contextvars(request_id=request_id)
+    try:
+        system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
+        settings = get_settings()
+        modelo = _modelo_principal(settings, proveedor_preferido)
+        cache = _obtener_cache()
+        metadatos: dict = {}
 
-    en_cache = cache.buscar(user_prompt, modelo, system_prompt)
-    if en_cache is not None:
-        logger.info("cache_hit", modelo=modelo, streaming=True)
-        metadatos.update({**en_cache, "cache_hit": True})
+        en_cache = cache.buscar(user_prompt, modelo, system_prompt)
+        if en_cache is not None:
+            logger.info("cache_hit", modelo=modelo, streaming=True)
+            metadatos.update({**en_cache, "cache_hit": True, "request_id": request_id})
 
-        def _generador_desde_cache() -> Generator[str, None, None]:
-            # La respuesta ya esta completa en cache: la "simulamos" como
-            # streaming entregandola de una vez, para que quien llama
-            # (Streamlit, el endpoint SSE) pueda tratar este caso exacto
-            # igual que uno que si vino del LLM en tiempo real.
-            yield en_cache["text"]
+            def _generador_desde_cache() -> Generator[str, None, None]:
+                # La respuesta ya esta completa en cache: la "simulamos" como
+                # streaming entregandola de una vez, para que quien llama
+                # (Streamlit, el endpoint SSE) pueda tratar este caso exacto
+                # igual que uno que si vino del LLM en tiempo real.
+                try:
+                    yield en_cache["text"]
+                finally:
+                    structlog.contextvars.unbind_contextvars("request_id")
 
-        return _generador_desde_cache(), metadatos
+            return _generador_desde_cache(), metadatos
 
-    generador_wrapper, metadatos_wrapper = llm_wrapper.generar_estimacion_streaming(
-        system_prompt, user_prompt, max_tokens=MAX_TOKENS, proveedor_preferido=proveedor_preferido
-    )
-    texto_recibido: list[str] = []
+        generador_wrapper, metadatos_wrapper = llm_wrapper.generar_estimacion_streaming(
+            system_prompt, user_prompt, max_tokens=MAX_TOKENS, proveedor_preferido=proveedor_preferido
+        )
+        texto_recibido: list[str] = []
 
-    def _generador() -> Generator[str, None, None]:
-        for trozo in generador_wrapper:
-            texto_recibido.append(trozo)
-            yield trozo
+        def _generador() -> Generator[str, None, None]:
+            try:
+                for trozo in generador_wrapper:
+                    texto_recibido.append(trozo)
+                    yield trozo
 
-        # El generador del wrapper ya se agoto por completo: en este punto
-        # metadatos_wrapper ya tiene los datos reales (modelo, tokens,
-        # coste, latencia...) rellenados por el wrapper.
-        metadatos_wrapper["text"] = "".join(texto_recibido)
-        metadatos_wrapper["prompt_version"] = prompt_version
-        metadatos_wrapper["cache_hit"] = False
-        if not metadatos_wrapper.get("fallback_used"):
-            cache.guardar(user_prompt, modelo, system_prompt, metadatos_wrapper)
-        metadatos.update(metadatos_wrapper)
+                # El generador del wrapper ya se agoto por completo: en este
+                # punto metadatos_wrapper ya tiene los datos reales (modelo,
+                # tokens, coste, latencia...) rellenados por el wrapper.
+                metadatos_wrapper["text"] = "".join(texto_recibido)
+                metadatos_wrapper["prompt_version"] = prompt_version
+                metadatos_wrapper["cache_hit"] = False
+                metadatos_wrapper["request_id"] = request_id
+                if not metadatos_wrapper.get("fallback_used"):
+                    cache.guardar(user_prompt, modelo, system_prompt, metadatos_wrapper)
+                metadatos.update(metadatos_wrapper)
+            finally:
+                structlog.contextvars.unbind_contextvars("request_id")
 
-    return _generador(), metadatos
+        return _generador(), metadatos
+    except Exception:
+        # Si algo falla antes de llegar a devolver un generador (p. ej.
+        # version de prompt inexistente), no queda ningun generador cuyo
+        # `finally` lo desate: lo hacemos aqui para no dejarlo colgado.
+        structlog.contextvars.unbind_contextvars("request_id")
+        raise

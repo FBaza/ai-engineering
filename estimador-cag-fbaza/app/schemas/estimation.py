@@ -71,6 +71,9 @@ class EstimationResponse(BaseModel):
     """
 
     text: str = Field(..., description="Estimacion generada, en el formato que pidio output_format")
+    request_id: str = Field(
+        ..., description="Id corto que une, en los logs, el render del prompt, el cache y la llamada al LLM de esta misma peticion"
+    )
     prompt_version: str = Field(..., description="Version de la plantilla de prompt usada (ver app/prompts/estimation/)")
     model: str = Field(..., description="Modelo del LLM usado")
     provider: str = Field(..., description="Proveedor del LLM usado")
