@@ -17,6 +17,8 @@ streamlit run streamlit_app.py`)
 NIVELES DEL EJERCICIO (ver el documento de niveles en
 material-lidr/plataforma/sesion-04/02-ejercicio-del-chat-a-la-interfaz-de-producto-niveles.md):
 - Nivel 1 (obligatorio): formulario tipado -> EstimationRequest -> estimacion.
+- Nivel 2 (bonus del curso): filas opcionales de "proyecto de referencia"
+  (reference_projects), controladas por un contador fuera del st.form.
 - Nivel 3 (reto propio, heredado de la Sesion 3): panel lateral con el
   prompt renderizado y metricas reales de la ultima llamada (modelo,
   tokens, coste aproximado, latencia, si vino de cache o de un proveedor
@@ -39,7 +41,7 @@ import streamlit as st
 from app.config import get_settings
 from app.logging_config import configure_logging
 from app.prompts.loader import render_estimation_prompt
-from app.schemas.estimation import DetailLevel, EstimationRequest, OutputFormat, ProjectType
+from app.schemas.estimation import DetailLevel, EstimationRequest, OutputFormat, ProjectType, ReferenceProject
 from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_estimation_streaming
 
 _PROMPTS_ESTIMATION_DIR = Path(__file__).parent / "app" / "prompts" / "estimation"
@@ -99,6 +101,14 @@ if "prompt_version_elegida" not in st.session_state:
     # Version de plantilla de prompt (Nivel 2, bonus): permite comparar
     # v1/v2 sin tocar codigo, igual que el selector de proveedor de arriba.
     st.session_state.prompt_version_elegida = DEFAULT_PROMPT_VERSION
+
+if "n_reference_projects" not in st.session_state:
+    # Cuantas filas de "proyecto de referencia" (Nivel 2, bonus) se muestran
+    # en el formulario. Vive FUERA del st.form: un st.form no vuelve a
+    # ejecutar el script hasta que se pulsa el boton de envio, asi que un
+    # numero de filas dinamico (anadir/quitar) no puede controlarse desde
+    # dentro del formulario mismo.
+    st.session_state.n_reference_projects = 0
 
 
 # --- Panel lateral (Nivel 3): contexto y metricas -----------------------
@@ -179,6 +189,19 @@ with st.sidebar:
                 st.success(etiqueta)
 
 
+# --- Control fuera del formulario (Nivel 2, bonus: proyectos de referencia) ---
+# st.number_input con `key` reacciona de inmediato (fuera de un st.form, cada
+# interaccion relanza el script), por eso decide aqui cuantas filas pintar
+# DENTRO del formulario, en vez de tener un boton "anadir fila" dentro de el
+# (que no reaccionaria hasta el envio).
+st.number_input(
+    "Proyectos de referencia a añadir (opcional)",
+    min_value=0,
+    max_value=5,
+    key="n_reference_projects",
+    help="Proyectos similares ya ejecutados, con horas reales si las conoces. El LLM los usa como referencia real, además de los ejemplos del prompt.",
+)
+
 # --- Formulario tipado (Nivel 1) ------------------------------------------
 with st.form("estimation_form"):
     description = st.text_area(
@@ -201,6 +224,27 @@ with st.form("estimation_form"):
             "Formato de salida", options=list(OutputFormat), format_func=lambda v: OUTPUT_FORMAT_LABELS[v]
         )
 
+    # Una fila de campos por proyecto de referencia pedido arriba. Una fila
+    # sin nombre o con un resumen demasiado corto (ver ReferenceProject.summary,
+    # min_length=10) se descarta en silencio al enviar, no da error: es mas
+    # sencillo que validar a medias un formulario que ya se envio.
+    reference_projects_input: list[ReferenceProject] = []
+    if st.session_state.n_reference_projects:
+        st.markdown("**Proyectos de referencia**")
+        for indice in range(st.session_state.n_reference_projects):
+            columna_nombre, columna_horas = st.columns([3, 1])
+            with columna_nombre:
+                ref_nombre = st.text_input(f"Nombre del proyecto {indice + 1}", key=f"ref_nombre_{indice}")
+            with columna_horas:
+                ref_horas = st.number_input(
+                    f"Horas reales {indice + 1}", min_value=0.0, step=1.0, key=f"ref_horas_{indice}"
+                )
+            ref_resumen = st.text_area(f"Qué se hizo {indice + 1}", key=f"ref_resumen_{indice}", height=70)
+            if ref_nombre.strip() and len(ref_resumen.strip()) >= 10:
+                reference_projects_input.append(
+                    ReferenceProject(name=ref_nombre, summary=ref_resumen, actual_hours=ref_horas or None)
+                )
+
     enviado = st.form_submit_button("Generar estimación")
 
 if enviado:
@@ -212,6 +256,7 @@ if enviado:
             project_type=project_type,
             detail_level=detail_level,
             output_format=output_format,
+            reference_projects=reference_projects_input or None,
         )
         # Renderizado aparte, solo para poder mostrarlo en el panel lateral
         # (generate_estimation_streaming lo vuelve a renderizar por dentro;
