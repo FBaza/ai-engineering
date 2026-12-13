@@ -193,14 +193,16 @@ with st.sidebar:
 # st.number_input con `key` reacciona de inmediato (fuera de un st.form, cada
 # interaccion relanza el script), por eso decide aqui cuantas filas pintar
 # DENTRO del formulario, en vez de tener un boton "anadir fila" dentro de el
-# (que no reaccionaria hasta el envio).
-st.number_input(
-    "Proyectos de referencia a añadir (opcional)",
-    min_value=0,
-    max_value=5,
-    key="n_reference_projects",
-    help="Proyectos similares ya ejecutados, con horas reales si las conoces. El LLM los usa como referencia real, además de los ejemplos del prompt.",
-)
+# (que no reaccionaria hasta el envio). Dentro de un expander colapsado por
+# defecto: es un extra opcional, no debe ocupar sitio en el formulario minimo.
+with st.expander("➕ Añadir proyecto de referencia (opcional)"):
+    st.number_input(
+        "Cuántos quieres añadir",
+        min_value=0,
+        max_value=5,
+        key="n_reference_projects",
+        help="Proyectos similares ya ejecutados, con horas reales si las conoces. El LLM los usa como referencia real, además de los ejemplos del prompt.",
+    )
 
 # --- Formulario tipado (Nivel 1) ------------------------------------------
 with st.form("estimation_form"):
