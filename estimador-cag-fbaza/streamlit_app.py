@@ -127,6 +127,15 @@ if "n_reference_projects" not in st.session_state:
     # dentro del formulario mismo.
     st.session_state.n_reference_projects = 0
 
+if "n_reference_projects_conv" not in st.session_state:
+    # Mismo patron que arriba, pero para "Conversacion con memoria": contador
+    # SEPARADO (no se reutiliza n_reference_projects) porque las claves de
+    # widget de Streamlit son unicas para toda la app, no por pestaña - las
+    # dos pestañas conviven en el mismo DOM. Hueco real hallado al auditar
+    # las dos pestañas (2026-12-20): reference_projects existia en
+    # TieredEstimationRequest/EstimationRequest pero no tenia UI aqui.
+    st.session_state.n_reference_projects_conv = 0
+
 if "sesion_activa_id" not in st.session_state:
     # Sesion 5: sesion conversacional creada al cargar la pagina (Paso 6 del
     # enunciado). Vive en el backend (app/sessions.py, diccionario en
@@ -138,9 +147,6 @@ if "historial_conversacion" not in st.session_state:
     # El historial real para el LLM (con ventana deslizante) vive en el
     # backend, en session.history - esto es solo la vista.
     st.session_state.historial_conversacion = []  # list[{"role": ..., "content": ...}]
-
-if "ultimo_resultado_conversacion" not in st.session_state:
-    st.session_state.ultimo_resultado_conversacion = None
 
 if "conv_ultimo_project_type" not in st.session_state:
     # D-050: el formulario de conversacion usa `clear_on_submit=True` para
@@ -164,8 +170,7 @@ if "sesion_expirada" not in st.session_state:
 with st.sidebar:
     st.header("🔍 Contexto y métricas")
     st.caption(
-        "Las métricas de abajo reflejan la **última llamada, en cualquiera de las dos pestañas**. "
-        "El prompt renderizado es específico de **Petición única** (la conversación no guarda ese texto aparte)."
+        "Las métricas y el prompt renderizado de abajo reflejan la **última llamada, en cualquiera de las dos pestañas**."
     )
 
     settings = get_settings()
@@ -202,7 +207,7 @@ with st.sidebar:
             help="Qué carpeta de app/prompts/estimation/ usar para renderizar el prompt.",
         )
 
-    with st.expander("Prompt renderizado (última llamada de Petición única)"):
+    with st.expander("Prompt renderizado (última llamada, en cualquiera de las dos pestañas)"):
         if st.session_state.ultimo_prompt is None:
             st.caption("Todavía no se ha generado ninguna estimación.")
         else:
@@ -249,12 +254,6 @@ with st.sidebar:
 # (memoria + historial) — tener una pestaña aparte las aislaba del hilo de chat,
 # ver conversación previa a D-049 para el porqué.
 tab_unica, tab_conversacion = st.tabs(["📝 Petición única", "💬 Conversación con memoria"])
-
-TIER_LABELS = {
-    Tier.DEVELOPER: "👩‍💻 Developer — desglose técnico por componente",
-    Tier.PM: "🗂️ PM — fases, hitos y equipo",
-    Tier.EXECUTIVE: "📊 Executive — cifras agregadas y recomendación",
-}
 
 with tab_unica:
     # --- Control fuera del formulario (Nivel 2, bonus: proyectos de referencia) ---
@@ -526,42 +525,11 @@ with tab_conversacion:
                 st.markdown(f"  - {hecho}")
 
     with columna_memoria:
-        st.subheader("🧠 Memoria del proyecto")
+        # orden invertido a peticion del usuario (2026-12-20): "Formato de
+        # este turno" primero, "Memoria del proyecto" despues. `sesion_actual`
+        # se calcula ya aqui arriba porque ambas secciones lo usan.
         sesion_actual = obtener_sesion(st.session_state.sesion_activa_id)
 
-        fuentes = ["heuristica", "llm_extractor"]
-        etiquetas_fuente = {"heuristica": "Heurística (regex, coste 0)", "llm_extractor": "LLM extractor (2ª llamada)"}
-        fuente_elegida = st.radio(
-            "Qué memoria dirige la conversación",
-            options=fuentes,
-            format_func=lambda v: etiquetas_fuente[v],
-            index=fuentes.index(sesion_actual.metadata_source) if sesion_actual else 0,
-            help="Las dos memorias se calculan siempre; esto solo decide cuál de las dos ve el LLM al generar la estimación.",
-        )
-        if sesion_actual is not None and fuente_elegida != sesion_actual.metadata_source:
-            sesion_actual.metadata_source = fuente_elegida
-
-        if sesion_actual is None:
-            st.caption("Todavía no se ha detectado ningún hecho sobre el proyecto.")
-        else:
-            activa = sesion_actual.metadata_source
-            _pintar_metadata(
-                sesion_actual.project_metadata_heuristica,
-                "🟢 Heurística (activa)" if activa == "heuristica" else "⚪ Heurística (sombra)",
-            )
-            st.divider()
-            _pintar_metadata(
-                sesion_actual.project_metadata_llm,
-                "🟢 LLM extractor (activa)" if activa == "llm_extractor" else "⚪ LLM extractor (sombra)",
-            )
-
-        if st.button("🔄 Nueva conversación"):
-            st.session_state.sesion_activa_id = crear_sesion().session_id
-            st.session_state.historial_conversacion = []
-            st.session_state.ultimo_resultado_conversacion = None
-            st.rerun()
-
-        st.divider()
         st.subheader("⚙️ Formato de este turno")
         modo_respuesta = st.radio(
             "Modo de respuesta",
@@ -598,20 +566,41 @@ with tab_conversacion:
             ),
         )
 
-    with columna_chat:
-        for turno in st.session_state.historial_conversacion:
-            with st.chat_message(turno["role"]):
-                if turno.get("structured_output") is not None:
-                    _pintar_structured_output(
-                        turno["structured_output"],
-                        tier=turno.get("tier"),
-                        output_format=turno.get("output_format"),
-                    )
-                else:
-                    st.markdown(turno["content"])
-                if turno.get("acb_trace") is not None:
-                    _pintar_traza_acb(turno["acb_trace"])
+        st.divider()
+        st.subheader("🧠 Memoria del proyecto")
 
+        fuentes = ["heuristica", "llm_extractor"]
+        etiquetas_fuente = {"heuristica": "Heurística (regex, coste 0)", "llm_extractor": "LLM extractor (2ª llamada)"}
+        fuente_elegida = st.radio(
+            "Qué memoria dirige la conversación",
+            options=fuentes,
+            format_func=lambda v: etiquetas_fuente[v],
+            index=fuentes.index(sesion_actual.metadata_source) if sesion_actual else 0,
+            help="Las dos memorias se calculan siempre; esto solo decide cuál de las dos ve el LLM al generar la estimación.",
+        )
+        if sesion_actual is not None and fuente_elegida != sesion_actual.metadata_source:
+            sesion_actual.metadata_source = fuente_elegida
+
+        if sesion_actual is None:
+            st.caption("Todavía no se ha detectado ningún hecho sobre el proyecto.")
+        else:
+            activa = sesion_actual.metadata_source
+            _pintar_metadata(
+                sesion_actual.project_metadata_heuristica,
+                "🟢 Heurística (activa)" if activa == "heuristica" else "⚪ Heurística (sombra)",
+            )
+            st.divider()
+            _pintar_metadata(
+                sesion_actual.project_metadata_llm,
+                "🟢 LLM extractor (activa)" if activa == "llm_extractor" else "⚪ LLM extractor (sombra)",
+            )
+
+        if st.button("🔄 Nueva conversación"):
+            st.session_state.sesion_activa_id = crear_sesion().session_id
+            st.session_state.historial_conversacion = []
+            st.rerun()
+
+    with columna_chat:
         if st.session_state.get("sesion_expirada"):
             # Politica 2 ("cuando olvidar"): la sesion lleva mas de
             # SESSION_TTL_HOURS sin actividad. No se reanuda en silencio -
@@ -627,7 +616,6 @@ with tab_conversacion:
                 if st.button("🆕 Empezar de cero"):
                     st.session_state.sesion_activa_id = crear_sesion().session_id
                     st.session_state.historial_conversacion = []
-                    st.session_state.ultimo_resultado_conversacion = None
                     st.session_state.sesion_expirada = False
                     st.rerun()
             with columna_heredar:
@@ -635,10 +623,18 @@ with tab_conversacion:
                     sesion_vieja = obtener_sesion(st.session_state.sesion_activa_id)
                     st.session_state.sesion_activa_id = crear_sesion(heredar_metadata_de=sesion_vieja).session_id
                     st.session_state.historial_conversacion = []
-                    st.session_state.ultimo_resultado_conversacion = None
                     st.session_state.sesion_expirada = False
                     st.rerun()
             st.stop()
+
+        with st.expander("➕ Añadir proyecto de referencia (opcional)"):
+            st.number_input(
+                "Cuántos quieres añadir",
+                min_value=0,
+                max_value=5,
+                key="n_reference_projects_conv",
+                help="Proyectos similares ya ejecutados, con horas reales si las conoces. El LLM los usa como referencia real para este turno, además de los ejemplos del prompt.",
+            )
 
         with st.form("conversation_form", clear_on_submit=True):
             transcript_input = st.text_area(
@@ -685,6 +681,33 @@ with tab_conversacion:
                         if modo_respuesta == "validado"
                         else None,
                     )
+
+            # Proyectos de referencia (Nivel 2, bonus de la Sesion 4, D-040) -
+            # mismo patron que "Peticion unica", con claves de widget propias
+            # (conv_ref_...) para no chocar con las de esa otra pestaña.
+            conv_reference_projects_input: list[ReferenceProject] = []
+            if st.session_state.n_reference_projects_conv:
+                st.markdown("**Proyectos de referencia**")
+                for indice in range(st.session_state.n_reference_projects_conv):
+                    columna_nombre, columna_horas = st.columns([3, 1])
+                    with columna_nombre:
+                        conv_ref_nombre = st.text_input(
+                            f"Nombre del proyecto {indice + 1}", key=f"conv_ref_nombre_{indice}"
+                        )
+                    with columna_horas:
+                        conv_ref_horas = st.number_input(
+                            f"Horas reales {indice + 1}", min_value=0.0, step=1.0, key=f"conv_ref_horas_{indice}"
+                        )
+                    conv_ref_resumen = st.text_area(
+                        f"Qué se hizo {indice + 1}", key=f"conv_ref_resumen_{indice}", height=70
+                    )
+                    if conv_ref_nombre.strip() and len(conv_ref_resumen.strip()) >= 10:
+                        conv_reference_projects_input.append(
+                            ReferenceProject(
+                                name=conv_ref_nombre, summary=conv_ref_resumen, actual_hours=conv_ref_horas or None
+                            )
+                        )
+
             adjuntos_subidos = st.file_uploader(
                 "Adjuntos (opcional): PDF o Word",
                 type=["pdf", "docx"],
@@ -692,6 +715,30 @@ with tab_conversacion:
                 help="El texto se extrae en local (Camino B, ver README) y se añade como contexto adicional.",
             )
             enviar_turno = st.form_submit_button("Enviar")
+
+        # Contenedor de altura fija con scroll propio (desde Streamlit 1.31+),
+        # DEBAJO del formulario (invertido a peticion del usuario, 2026-12-20:
+        # "arriba parametros y mensaje, debajo la respuesta" resulta mas
+        # intuitivo que el chat clasico con el formulario al final). Sin
+        # altura fija, el historial crecia sin limite y arrastraba hacia
+        # abajo el panel de parametros, obligando a scroll de pagina entera.
+        # `historial_container` se reutiliza mas abajo para pintar el turno
+        # del usuario ANTES de llamar al LLM, en el mismo sitio donde
+        # aparecera tras el rerun.
+        historial_container = st.container(height=450)
+        with historial_container:
+            for turno in st.session_state.historial_conversacion:
+                with st.chat_message(turno["role"]):
+                    if turno.get("structured_output") is not None:
+                        _pintar_structured_output(
+                            turno["structured_output"],
+                            tier=turno.get("tier"),
+                            output_format=turno.get("output_format"),
+                        )
+                    else:
+                        st.markdown(turno["content"])
+                    if turno.get("acb_trace") is not None:
+                        _pintar_traza_acb(turno["acb_trace"])
 
         if enviar_turno:
             # Recordar lo elegido para que el PROXIMO turno arranque con los
@@ -706,7 +753,41 @@ with tab_conversacion:
             if len(transcript_input.strip()) < 5:
                 st.error("Escribe al menos unas palabras para este turno.")
             else:
+                # Mostrar el turno del usuario YA, antes de llamar al LLM: el
+                # formulario se vacia al instante (clear_on_submit=True) pero
+                # historial_conversacion no se actualiza hasta el final de
+                # este bloque (mas abajo) - sin este render inmediato, durante
+                # la espera (30-60s con Actor-Critic-Boss) no habia ninguna
+                # confirmacion visual de que el mensaje se habia enviado,
+                # dando la sensacion de que se perdia. Hallado por el usuario
+                # verificando esta misma pantalla en vivo (2026-12-20). Mismo
+                # `historial_container` que el bucle de arriba, para que
+                # aparezca dentro de la caja con scroll, no debajo del
+                # formulario.
+                with historial_container, st.chat_message("user"):
+                    st.markdown(transcript_input)
+
                 sesion_actual = obtener_sesion(st.session_state.sesion_activa_id)
+                if sesion_actual is None:
+                    # Defensivo: el id guardado en session_state ya no existe
+                    # en el diccionario en memoria del backend (p. ej. tras un
+                    # reload de Streamlit en desarrollo, o un reinicio del
+                    # proceso) - el panel de memoria mas abajo ya contempla
+                    # este caso (`if sesion_actual is None`), pero aqui
+                    # faltaba: antes crasheaba con un AttributeError al llamar
+                    # a generate_session_estimation()/generate_tiered_estimation()
+                    # con session=None (hallado en vivo probando esta pantalla,
+                    # 2026-12-20). Se recrea una sesion nueva en vez de
+                    # reventar - se pierde la memoria/historial previos de
+                    # ESTA conversacion (se avisa), pero el turno que el
+                    # usuario acaba de escribir no se pierde.
+                    st.warning(
+                        "⚠️ La sesión anterior ya no existe en el backend (reinicio o recarga del servidor). "
+                        "Se ha creado una sesión nueva: la memoria y el historial previos de esta conversación se han perdido."
+                    )
+                    sesion_actual = crear_sesion()
+                    st.session_state.sesion_activa_id = sesion_actual.session_id
+                    st.session_state.historial_conversacion = []
                 adjuntos_leidos = [(archivo.name, archivo.getvalue()) for archivo in (adjuntos_subidos or [])]
                 try:
                     bloque_adjuntos = asyncio.run(construir_bloque_adjuntos(adjuntos_leidos))
@@ -723,10 +804,15 @@ with tab_conversacion:
                         with st.spinner(texto_spinner):
                             if modo_respuesta == "tier":
                                 request_turno = TieredEstimationRequest(
-                                    description=descripcion_completa, project_type=conv_project_type
+                                    description=descripcion_completa,
+                                    project_type=conv_project_type,
+                                    reference_projects=conv_reference_projects_input or None,
                                 )
                                 resultado_turno = generate_tiered_estimation(
-                                    sesion_actual, request_turno, apply_actor_critic_boss=aplicar_acb
+                                    sesion_actual,
+                                    request_turno,
+                                    apply_actor_critic_boss=aplicar_acb,
+                                    proveedor_preferido=st.session_state.proveedor_elegido,
                                 )
                                 contenido_mostrado = None  # se pinta como JSON (structured_output), no como texto
                             else:
@@ -735,12 +821,15 @@ with tab_conversacion:
                                     project_type=conv_project_type,
                                     detail_level=conv_detail_level,
                                     output_format=conv_output_format,
+                                    reference_projects=conv_reference_projects_input or None,
                                 )
                                 resultado_turno = generate_session_estimation(
                                     sesion_actual,
                                     request_turno,
+                                    prompt_version=st.session_state.prompt_version_elegida,
                                     validar_formato=(modo_respuesta == "validado"),
                                     apply_actor_critic_boss=aplicar_acb,
+                                    proveedor_preferido=st.session_state.proveedor_elegido,
                                 )
                                 contenido_mostrado = resultado_turno["text"]
 
@@ -755,11 +844,20 @@ with tab_conversacion:
                                 "output_format": conv_output_format if modo_respuesta == "validado" else None,
                             }
                         )
-                        st.session_state.ultimo_resultado_conversacion = resultado_turno
                         origen = f"💬 Conversación — {MODO_RESPUESTA_LABELS[modo_respuesta]}"
                         if aplicar_acb:
                             origen += " + Actor-Critic-Boss"
                         st.session_state.ultima_llamada_global = {**resultado_turno, "_origen": origen}
+                        # Mismo panel "Prompt renderizado" que ya usaba Peticion
+                        # unica (antes quedaba vacio en esta pestaña, D-016 hoy:
+                        # "es especifico de Peticion unica, la conversacion no
+                        # guarda ese texto aparte" - hueco real senalado por el
+                        # usuario verificando esta pantalla, 2026-12-20).
+                        st.session_state.ultimo_prompt = {
+                            "system": resultado_turno["system_prompt"],
+                            "user": resultado_turno["user_prompt"],
+                            "version": resultado_turno["prompt_version"],
+                        }
                     except SessionExpiredError:
                         # No se añade el turno al historial: la sesion se
                         # archivo, la conversacion no continua en silencio

@@ -107,39 +107,58 @@ def _acumular_metadatos(acumulado: dict, resultado: dict) -> None:
     acumulado["provider"] = resultado.get("provider")
 
 
-def _run_critic(context: str, candidate_text: str, metadatos: dict) -> CriticFeedback:
+def _run_critic(
+    context: str, candidate_text: str, metadatos: dict, proveedor_preferido: str | None = None
+) -> CriticFeedback:
     prompt = _CRITIC_PROMPT.format(context=context, candidate_text=candidate_text)
     # generar_json_validado (D-049): el Critic tambien reintenta si devuelve JSON
     # invalido, en vez de romper el turno entero por un fallo de parseo de ESTE
     # paso intermedio - visto en la practica con una llamada real (flaky test).
-    feedback, metadatos_critic = generar_json_validado([{"role": "user", "content": prompt}], _CRITIC_MAX_TOKENS, CriticFeedback)
+    feedback, metadatos_critic = generar_json_validado(
+        [{"role": "user", "content": prompt}], _CRITIC_MAX_TOKENS, CriticFeedback, proveedor_preferido=proveedor_preferido
+    )
     _acumular_metadatos(metadatos, metadatos_critic)
     return feedback
 
 
-def _run_boss(candidate_text: str, critica: CriticFeedback, iteracion: int, max_iteraciones: int, metadatos: dict) -> BossDecision:
+def _run_boss(
+    candidate_text: str,
+    critica: CriticFeedback,
+    iteracion: int,
+    max_iteraciones: int,
+    metadatos: dict,
+    proveedor_preferido: str | None = None,
+) -> BossDecision:
     prompt = _BOSS_PROMPT.format(
         candidate_text=candidate_text,
         critic_feedback_json=critica.model_dump_json(),
         iteration=iteracion,
         max_iterations=max_iteraciones,
     )
-    decision, metadatos_boss = generar_json_validado([{"role": "user", "content": prompt}], _BOSS_MAX_TOKENS, BossDecision)
+    decision, metadatos_boss = generar_json_validado(
+        [{"role": "user", "content": prompt}], _BOSS_MAX_TOKENS, BossDecision, proveedor_preferido=proveedor_preferido
+    )
     _acumular_metadatos(metadatos, metadatos_boss)
     return decision
 
 
-def _generar_candidato(messages: list[dict], max_tokens: int, schema_cls: type[BaseModel] | None) -> tuple[str, dict]:
+def _generar_candidato(
+    messages: list[dict], max_tokens: int, schema_cls: type[BaseModel] | None, proveedor_preferido: str | None = None
+) -> tuple[str, dict]:
     """El paso Actor: con schema, JSON validado (con reintento); sin schema, texto libre."""
     if schema_cls is not None:
-        instancia, metadatos = generar_json_validado(messages, max_tokens, schema_cls)
+        instancia, metadatos = generar_json_validado(messages, max_tokens, schema_cls, proveedor_preferido=proveedor_preferido)
         return instancia.model_dump_json(), metadatos
-    resultado = llm_wrapper.generar_respuesta_chat(messages, max_tokens=max_tokens)
+    resultado = llm_wrapper.generar_respuesta_chat(messages, max_tokens=max_tokens, proveedor_preferido=proveedor_preferido)
     return resultado["estimation"], resultado
 
 
 def run_actor_critic_boss(
-    messages: list[dict], max_tokens: int, user_prompt: str, schema_cls: type[BaseModel] | None = None
+    messages: list[dict],
+    max_tokens: int,
+    user_prompt: str,
+    schema_cls: type[BaseModel] | None = None,
+    proveedor_preferido: str | None = None,
 ) -> tuple[str, dict, ActorCriticBossTrace]:
     """Ejecuta el ciclo Actor -> Critic -> Boss, acotado a ACTOR_CRITIC_MAX_ITERATIONS.
 
@@ -147,6 +166,13 @@ def run_actor_critic_boss(
     ese schema (Tier, o un formato de `app/schemas/structured_output.py`); si
     es `None`, el Actor genera texto libre sin ninguna validacion. En ambos
     casos Critic y Boss funcionan igual (ven el candidato como texto).
+
+    `proveedor_preferido`: se respeta en LAS TRES llamadas (Actor, Critic,
+    Boss) y en todos los reintentos - no solo en la primera. Sin esto, elegir
+    un proveedor en el panel lateral dejaba el resto del ciclo en el
+    proveedor por defecto del `.env`, una inconsistencia mas sutil que no
+    tener el selector en absoluto (hallado el 2026-12-20 al auditar las dos
+    pestañas de la app).
 
     Devuelve `(texto_final, metadatos_acumulados, traza)`. `texto_final` es
     SIEMPRE una cadena: el JSON serializado (si hay schema) o el texto libre
@@ -161,13 +187,13 @@ def run_actor_critic_boss(
 
     metadatos: dict = {}
 
-    candidato_texto, resultado_actor = _generar_candidato(messages, max_tokens, schema_cls)
+    candidato_texto, resultado_actor = _generar_candidato(messages, max_tokens, schema_cls, proveedor_preferido)
     _acumular_metadatos(metadatos, resultado_actor)
 
     trace: list[ActorCriticIterationTrace] = []
 
     for iteracion in range(1, max_iteraciones + 1):
-        critica = _run_critic(user_prompt, candidato_texto, metadatos)
+        critica = _run_critic(user_prompt, candidato_texto, metadatos, proveedor_preferido)
 
         if not critica.issues:
             trace.append(ActorCriticIterationTrace(iteration=iteracion, critic_issues=[], boss_action="accept"))
@@ -176,7 +202,7 @@ def run_actor_critic_boss(
                 applied=True, iterations_used=iteracion, accepted_by="critic_clean", trace=trace
             )
 
-        decision = _run_boss(candidato_texto, critica, iteracion, max_iteraciones, metadatos)
+        decision = _run_boss(candidato_texto, critica, iteracion, max_iteraciones, metadatos, proveedor_preferido)
         trace.append(
             ActorCriticIterationTrace(
                 iteration=iteracion, critic_issues=[issue.detail for issue in critica.issues], boss_action=decision.action
@@ -226,7 +252,7 @@ def run_actor_critic_boss(
                 ),
             },
         ]
-        candidato_texto, resultado_actor = _generar_candidato(mensajes_retry, max_tokens, schema_cls)
+        candidato_texto, resultado_actor = _generar_candidato(mensajes_retry, max_tokens, schema_cls, proveedor_preferido)
         _acumular_metadatos(metadatos, resultado_actor)
 
     # Inalcanzable en la practica (el bucle siempre retorna dentro de si mismo

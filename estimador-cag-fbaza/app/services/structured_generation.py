@@ -24,13 +24,20 @@ DEFAULT_INTENTOS_MAXIMOS = 2
 
 
 def generar_json_validado(
-    mensajes: list[dict], max_tokens: int, schema_cls: type[BaseModel], intentos_maximos: int = DEFAULT_INTENTOS_MAXIMOS
+    mensajes: list[dict],
+    max_tokens: int,
+    schema_cls: type[BaseModel],
+    intentos_maximos: int = DEFAULT_INTENTOS_MAXIMOS,
+    proveedor_preferido: str | None = None,
 ) -> tuple[BaseModel, dict]:
     """Pide JSON al LLM y lo valida contra `schema_cls`, reintentando con el error si falla.
 
     Devuelve `(instancia_validada, metadatos_acumulados)`. `metadatos_acumulados` suma
     tokens/coste/latencia de TODOS los intentos (normalmente 1; 2 solo si el primero
     no valida); `model`/`provider`/`fallback_used` reflejan el ULTIMO intento.
+
+    `proveedor_preferido`: igual que en `llm_wrapper.generar_respuesta_chat()` - se
+    respeta en TODOS los reintentos, no solo el primero.
     """
     metadatos: dict = {}
     mensajes_intento = list(mensajes)
@@ -39,7 +46,10 @@ def generar_json_validado(
 
     for intento in range(1, intentos_maximos + 1):
         resultado = llm_wrapper.generar_respuesta_chat(
-            mensajes_intento, max_tokens=tokens_intento, response_format={"type": "json_object"}
+            mensajes_intento,
+            max_tokens=tokens_intento,
+            response_format={"type": "json_object"},
+            proveedor_preferido=proveedor_preferido,
         )
         metadatos["tokens_in"] = (metadatos.get("tokens_in") or 0) + (resultado.get("tokens_in") or 0)
         metadatos["tokens_out"] = (metadatos.get("tokens_out") or 0) + (resultado.get("tokens_out") or 0)

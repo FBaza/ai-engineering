@@ -163,7 +163,9 @@ Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto (sin texto adicio
 _EXTRACTION_MAX_TOKENS = 500
 
 
-def actualizar_metadata_llm_extractor(metadata: ProjectMetadata, user_turn: str, assistant_turn: str) -> ProjectMetadata:
+def actualizar_metadata_llm_extractor(
+    metadata: ProjectMetadata, user_turn: str, assistant_turn: str, proveedor_preferido: str | None = None
+) -> ProjectMetadata:
     """Segunda llamada al LLM que devuelve el ProjectMetadata actualizado (ver app/sessions.py).
 
     Alternativa a actualizar_metadata_heuristica(): en vez de regex/vocabulario
@@ -197,6 +199,7 @@ def actualizar_metadata_llm_extractor(metadata: ProjectMetadata, user_turn: str,
             [{"role": "user", "content": prompt}],
             max_tokens=_EXTRACTION_MAX_TOKENS,
             response_format={"type": "json_object"},
+            proveedor_preferido=proveedor_preferido,
         )
         texto_json = extraer_primer_json(resultado["estimation"])
         return ProjectMetadata.model_validate_json(texto_json)
@@ -206,7 +209,12 @@ def actualizar_metadata_llm_extractor(metadata: ProjectMetadata, user_turn: str,
 
 
 def _generar_turno_conversacional(
-    session: Session, system_prompt: str, user_prompt: str, schema_cls: type | None, apply_actor_critic_boss: bool
+    session: Session,
+    system_prompt: str,
+    user_prompt: str,
+    schema_cls: type | None,
+    apply_actor_critic_boss: bool,
+    proveedor_preferido: str | None = None,
 ) -> tuple[str, dict, ActorCriticBossTrace | None]:
     """Paso compartido por generate_session_estimation() y generate_tiered_estimation():
     arma los mensajes (system + historial + turno nuevo), produce el candidato (con o sin
@@ -216,6 +224,10 @@ def _generar_turno_conversacional(
     `schema_cls` (opcional): si se aporta, el candidato se genera y valida como JSON
     (con reintento ante fallo de validacion, ver app/services/structured_generation.py);
     si es `None`, el candidato es texto libre, exactamente como antes de D-049.
+
+    `proveedor_preferido`: se respeta en TODAS las llamadas de este turno, incluida
+    la extraccion de memoria con LLM (antes solo afectaba a "Peticion unica" - hueco
+    real hallado el 2026-12-20 al auditar las dos pestañas de la app).
     """
     mensajes = [{"role": "system", "content": system_prompt}, *session.history.to_messages_list(), {"role": "user", "content": user_prompt}]
 
@@ -225,14 +237,18 @@ def _generar_turno_conversacional(
         from app.services.actor_critic_boss import run_actor_critic_boss
 
         texto_final, metadatos, acb_trace = run_actor_critic_boss(
-            mensajes, max_tokens=MAX_TOKENS, user_prompt=user_prompt, schema_cls=schema_cls
+            mensajes,
+            max_tokens=MAX_TOKENS,
+            user_prompt=user_prompt,
+            schema_cls=schema_cls,
+            proveedor_preferido=proveedor_preferido,
         )
     elif schema_cls is not None:
-        instancia, metadatos = generar_json_validado(mensajes, MAX_TOKENS, schema_cls)
+        instancia, metadatos = generar_json_validado(mensajes, MAX_TOKENS, schema_cls, proveedor_preferido=proveedor_preferido)
         texto_final = instancia.model_dump_json()
         acb_trace = None
     else:
-        resultado_wrapper = llm_wrapper.generar_respuesta_chat(mensajes, max_tokens=MAX_TOKENS)
+        resultado_wrapper = llm_wrapper.generar_respuesta_chat(mensajes, max_tokens=MAX_TOKENS, proveedor_preferido=proveedor_preferido)
         texto_final = resultado_wrapper["estimation"]
         metadatos = resultado_wrapper
         acb_trace = None
@@ -244,7 +260,9 @@ def _generar_turno_conversacional(
     session.project_metadata_heuristica = actualizar_metadata_heuristica(
         session.project_metadata_heuristica, user_prompt, texto_final
     )
-    session.project_metadata_llm = actualizar_metadata_llm_extractor(session.project_metadata_llm, user_prompt, texto_final)
+    session.project_metadata_llm = actualizar_metadata_llm_extractor(
+        session.project_metadata_llm, user_prompt, texto_final, proveedor_preferido=proveedor_preferido
+    )
     session.updated_at = datetime.utcnow()
 
     return texto_final, metadatos, acb_trace
@@ -256,6 +274,7 @@ def generate_session_estimation(
     prompt_version: str = DEFAULT_PROMPT_VERSION,
     validar_formato: bool = False,
     apply_actor_critic_boss: bool = False,
+    proveedor_preferido: str | None = None,
 ) -> dict:
     """Estimacion DENTRO de una sesion conversacional (Sesion 5): con memoria e historial.
 
@@ -308,7 +327,7 @@ def generate_session_estimation(
             system_prompt += instruccion_schema_json(request.output_format)
 
         texto_final, metadatos, acb_trace = _generar_turno_conversacional(
-            session, system_prompt, user_prompt, schema_cls, apply_actor_critic_boss
+            session, system_prompt, user_prompt, schema_cls, apply_actor_critic_boss, proveedor_preferido
         )
 
         structured_output = None
@@ -329,6 +348,8 @@ def generate_session_estimation(
             "text": texto_mostrado,
             "structured_output": structured_output,
             "prompt_version": prompt_version,
+            "system_prompt": system_prompt,
+            "user_prompt": user_prompt,
             "model": metadatos["model"],
             "provider": metadatos["provider"],
             "tokens_in": metadatos["tokens_in"],
@@ -343,7 +364,10 @@ def generate_session_estimation(
 
 
 def generate_tiered_estimation(
-    session: Session, request: TieredEstimationRequest, apply_actor_critic_boss: bool = False
+    session: Session,
+    request: TieredEstimationRequest,
+    apply_actor_critic_boss: bool = False,
+    proveedor_preferido: str | None = None,
 ) -> dict:
     """Estimacion con salida estructurada segun el tier de la sesion (Sesion 5, L3, D-047).
 
@@ -373,7 +397,7 @@ def generate_tiered_estimation(
         system_prompt, user_prompt = render_tier_prompt(tier, request, project_metadata=session.metadata_activa())
 
         texto_final, metadatos, acb_trace = _generar_turno_conversacional(
-            session, system_prompt, user_prompt, schema_cls, apply_actor_critic_boss
+            session, system_prompt, user_prompt, schema_cls, apply_actor_critic_boss, proveedor_preferido
         )
         structured_output = schema_cls.model_validate_json(texto_final).model_dump()
 
@@ -389,6 +413,8 @@ def generate_tiered_estimation(
             "structured_output": structured_output,
             "request_id": request_id,
             "prompt_version": f"tier/{tier}",
+            "system_prompt": system_prompt,
+            "user_prompt": user_prompt,
             "model": metadatos["model"],
             "provider": metadatos["provider"],
             "tokens_in": metadatos["tokens_in"],
