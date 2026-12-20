@@ -34,6 +34,7 @@ la estimacion" esta en app/services/ y app/prompts/, igual que la usa el
 endpoint de FastAPI. Asi evitamos tener la misma logica escrita dos veces.
 """
 
+import asyncio
 from pathlib import Path
 
 import streamlit as st
@@ -42,7 +43,14 @@ from app.config import get_settings
 from app.logging_config import configure_logging
 from app.prompts.loader import render_estimation_prompt
 from app.schemas.estimation import DetailLevel, EstimationRequest, OutputFormat, ProjectType, ReferenceProject
-from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_estimation_streaming
+from app.services.attachments import construir_bloque_adjuntos
+from app.services.llm_service import (
+    DEFAULT_PROMPT_VERSION,
+    LLMServiceError,
+    generate_estimation_streaming,
+    generate_session_estimation,
+)
+from app.sessions import crear_sesion, obtener_sesion
 
 _PROMPTS_ESTIMATION_DIR = Path(__file__).parent / "app" / "prompts" / "estimation"
 
@@ -110,10 +118,26 @@ if "n_reference_projects" not in st.session_state:
     # dentro del formulario mismo.
     st.session_state.n_reference_projects = 0
 
+if "sesion_activa_id" not in st.session_state:
+    # Sesion 5: sesion conversacional creada al cargar la pagina (Paso 6 del
+    # enunciado). Vive en el backend (app/sessions.py, diccionario en
+    # memoria del proceso); aqui solo se guarda el identificador.
+    st.session_state.sesion_activa_id = crear_sesion().session_id
 
-# --- Panel lateral (Nivel 3): contexto y metricas -----------------------
+if "historial_conversacion" not in st.session_state:
+    # Copia LOCAL (solo para pintar la pantalla) de los turnos ya mostrados.
+    # El historial real para el LLM (con ventana deslizante) vive en el
+    # backend, en session.history - esto es solo la vista.
+    st.session_state.historial_conversacion = []  # list[{"role": ..., "content": ...}]
+
+if "ultimo_resultado_conversacion" not in st.session_state:
+    st.session_state.ultimo_resultado_conversacion = None
+
+
+# --- Panel lateral (Nivel 3): contexto y metricas de la pestaña "Petición única" ---
 with st.sidebar:
     st.header("🔍 Contexto y métricas")
+    st.caption("Refleja la pestaña **Petición única**. La conversación con memoria tiene su propio panel.")
 
     settings = get_settings()
 
@@ -189,101 +213,212 @@ with st.sidebar:
                 st.success(etiqueta)
 
 
-# --- Control fuera del formulario (Nivel 2, bonus: proyectos de referencia) ---
-# st.number_input con `key` reacciona de inmediato (fuera de un st.form, cada
-# interaccion relanza el script), por eso decide aqui cuantas filas pintar
-# DENTRO del formulario, en vez de tener un boton "anadir fila" dentro de el
-# (que no reaccionaria hasta el envio). Dentro de un expander colapsado por
-# defecto: es un extra opcional, no debe ocupar sitio en el formulario minimo.
-with st.expander("➕ Añadir proyecto de referencia (opcional)"):
-    st.number_input(
-        "Cuántos quieres añadir",
-        min_value=0,
-        max_value=5,
-        key="n_reference_projects",
-        help="Proyectos similares ya ejecutados, con horas reales si las conoces. El LLM los usa como referencia real, además de los ejemplos del prompt.",
-    )
+# --- Pestañas: petición única (Sesión 4) vs conversación con memoria (Sesión 5) ---
+tab_unica, tab_conversacion = st.tabs(["📝 Petición única", "💬 Conversación con memoria"])
 
-# --- Formulario tipado (Nivel 1) ------------------------------------------
-with st.form("estimation_form"):
-    description = st.text_area(
-        "Descripción del proyecto",
-        placeholder="Describe el proyecto a estimar: qué necesita el cliente, alcance, restricciones conocidas...",
-        height=150,
-        max_chars=2000,
-    )
-    columna_a, columna_b, columna_c = st.columns(3)
-    with columna_a:
-        project_type = st.selectbox(
-            "Tipo de proyecto", options=list(ProjectType), format_func=lambda v: PROJECT_TYPE_LABELS[v]
-        )
-    with columna_b:
-        detail_level = st.selectbox(
-            "Nivel de detalle", options=list(DetailLevel), format_func=lambda v: DETAIL_LEVEL_LABELS[v]
-        )
-    with columna_c:
-        output_format = st.selectbox(
-            "Formato de salida", options=list(OutputFormat), format_func=lambda v: OUTPUT_FORMAT_LABELS[v]
+with tab_unica:
+    # --- Control fuera del formulario (Nivel 2, bonus: proyectos de referencia) ---
+    # st.number_input con `key` reacciona de inmediato (fuera de un st.form, cada
+    # interaccion relanza el script), por eso decide aqui cuantas filas pintar
+    # DENTRO del formulario, en vez de tener un boton "anadir fila" dentro de el
+    # (que no reaccionaria hasta el envio). Dentro de un expander colapsado por
+    # defecto: es un extra opcional, no debe ocupar sitio en el formulario minimo.
+    with st.expander("➕ Añadir proyecto de referencia (opcional)"):
+        st.number_input(
+            "Cuántos quieres añadir",
+            min_value=0,
+            max_value=5,
+            key="n_reference_projects",
+            help="Proyectos similares ya ejecutados, con horas reales si las conoces. El LLM los usa como referencia real, además de los ejemplos del prompt.",
         )
 
-    # Una fila de campos por proyecto de referencia pedido arriba. Una fila
-    # sin nombre o con un resumen demasiado corto (ver ReferenceProject.summary,
-    # min_length=10) se descarta en silencio al enviar, no da error: es mas
-    # sencillo que validar a medias un formulario que ya se envio.
-    reference_projects_input: list[ReferenceProject] = []
-    if st.session_state.n_reference_projects:
-        st.markdown("**Proyectos de referencia**")
-        for indice in range(st.session_state.n_reference_projects):
-            columna_nombre, columna_horas = st.columns([3, 1])
-            with columna_nombre:
-                ref_nombre = st.text_input(f"Nombre del proyecto {indice + 1}", key=f"ref_nombre_{indice}")
-            with columna_horas:
-                ref_horas = st.number_input(
-                    f"Horas reales {indice + 1}", min_value=0.0, step=1.0, key=f"ref_horas_{indice}"
-                )
-            ref_resumen = st.text_area(f"Qué se hizo {indice + 1}", key=f"ref_resumen_{indice}", height=70)
-            if ref_nombre.strip() and len(ref_resumen.strip()) >= 10:
-                reference_projects_input.append(
-                    ReferenceProject(name=ref_nombre, summary=ref_resumen, actual_hours=ref_horas or None)
-                )
-
-    enviado = st.form_submit_button("Generar estimación")
-
-if enviado:
-    if len(description.strip()) < 20:
-        st.error("La descripción debe tener al menos 20 caracteres.")
-    else:
-        request = EstimationRequest(
-            description=description,
-            project_type=project_type,
-            detail_level=detail_level,
-            output_format=output_format,
-            reference_projects=reference_projects_input or None,
+    # --- Formulario tipado (Nivel 1) ------------------------------------------
+    with st.form("estimation_form"):
+        description = st.text_area(
+            "Descripción del proyecto",
+            placeholder="Describe el proyecto a estimar: qué necesita el cliente, alcance, restricciones conocidas...",
+            height=150,
+            max_chars=2000,
         )
-        # Renderizado aparte, solo para poder mostrarlo en el panel lateral
-        # (generate_estimation_streaming lo vuelve a renderizar por dentro;
-        # es una operacion en memoria, sin coste real frente a la llamada
-        # al LLM que viene despues).
-        version_elegida = st.session_state.prompt_version_elegida
-        system_prompt, user_prompt = render_estimation_prompt(request, version=version_elegida)
-        st.session_state.ultimo_prompt = {"system": system_prompt, "user": user_prompt, "version": version_elegida}
-
-        st.subheader("Resultado")
-        try:
-            generador, metadatos = generate_estimation_streaming(
-                request, proveedor_preferido=st.session_state.proveedor_elegido, prompt_version=version_elegida
+        columna_a, columna_b, columna_c = st.columns(3)
+        with columna_a:
+            project_type = st.selectbox(
+                "Tipo de proyecto", options=list(ProjectType), format_func=lambda v: PROJECT_TYPE_LABELS[v]
             )
-            st.write_stream(generador)
-        except LLMServiceError as exc:
-            st.error(f"⚠️ No se pudo generar la estimación: {exc}")
-            metadatos = {}
+        with columna_b:
+            detail_level = st.selectbox(
+                "Nivel de detalle", options=list(DetailLevel), format_func=lambda v: DETAIL_LEVEL_LABELS[v]
+            )
+        with columna_c:
+            output_format = st.selectbox(
+                "Formato de salida", options=list(OutputFormat), format_func=lambda v: OUTPUT_FORMAT_LABELS[v]
+            )
 
-        if metadatos:
-            st.session_state.ultimo_resultado = metadatos
-            # Para que el panel lateral (dibujado antes de tener estas
-            # metricas) se actualice ya, sin esperar a la siguiente
-            # interaccion.
+        # Una fila de campos por proyecto de referencia pedido arriba. Una fila
+        # sin nombre o con un resumen demasiado corto (ver ReferenceProject.summary,
+        # min_length=10) se descarta en silencio al enviar, no da error: es mas
+        # sencillo que validar a medias un formulario que ya se envio.
+        reference_projects_input: list[ReferenceProject] = []
+        if st.session_state.n_reference_projects:
+            st.markdown("**Proyectos de referencia**")
+            for indice in range(st.session_state.n_reference_projects):
+                columna_nombre, columna_horas = st.columns([3, 1])
+                with columna_nombre:
+                    ref_nombre = st.text_input(f"Nombre del proyecto {indice + 1}", key=f"ref_nombre_{indice}")
+                with columna_horas:
+                    ref_horas = st.number_input(
+                        f"Horas reales {indice + 1}", min_value=0.0, step=1.0, key=f"ref_horas_{indice}"
+                    )
+                ref_resumen = st.text_area(f"Qué se hizo {indice + 1}", key=f"ref_resumen_{indice}", height=70)
+                if ref_nombre.strip() and len(ref_resumen.strip()) >= 10:
+                    reference_projects_input.append(
+                        ReferenceProject(name=ref_nombre, summary=ref_resumen, actual_hours=ref_horas or None)
+                    )
+
+        enviado = st.form_submit_button("Generar estimación")
+
+    if enviado:
+        if len(description.strip()) < 20:
+            st.error("La descripción debe tener al menos 20 caracteres.")
+        else:
+            request = EstimationRequest(
+                description=description,
+                project_type=project_type,
+                detail_level=detail_level,
+                output_format=output_format,
+                reference_projects=reference_projects_input or None,
+            )
+            # Renderizado aparte, solo para poder mostrarlo en el panel lateral
+            # (generate_estimation_streaming lo vuelve a renderizar por dentro;
+            # es una operacion en memoria, sin coste real frente a la llamada
+            # al LLM que viene despues).
+            version_elegida = st.session_state.prompt_version_elegida
+            system_prompt, user_prompt = render_estimation_prompt(request, version=version_elegida)
+            st.session_state.ultimo_prompt = {"system": system_prompt, "user": user_prompt, "version": version_elegida}
+
+            st.subheader("Resultado")
+            try:
+                generador, metadatos = generate_estimation_streaming(
+                    request, proveedor_preferido=st.session_state.proveedor_elegido, prompt_version=version_elegida
+                )
+                st.write_stream(generador)
+            except LLMServiceError as exc:
+                st.error(f"⚠️ No se pudo generar la estimación: {exc}")
+                metadatos = {}
+
+            if metadatos:
+                st.session_state.ultimo_resultado = metadatos
+                # Para que el panel lateral (dibujado antes de tener estas
+                # metricas) se actualice ya, sin esperar a la siguiente
+                # interaccion.
+                st.rerun()
+    elif st.session_state.ultimo_resultado is not None:
+        st.subheader("Resultado")
+        st.markdown(st.session_state.ultimo_resultado["text"])
+
+
+with tab_conversacion:
+    st.caption(
+        "Sesión 5: la conversación mantiene memoria entre turnos (`project_metadata`) e historial con "
+        "ventana deslizante, y acepta adjuntos (PDF/Word) como contexto adicional."
+    )
+
+    columna_chat, columna_memoria = st.columns([2, 1])
+
+    with columna_memoria:
+        st.subheader("🧠 Memoria del proyecto")
+        sesion_actual = obtener_sesion(st.session_state.sesion_activa_id)
+        metadata_actual = sesion_actual.project_metadata if sesion_actual else None
+        if metadata_actual is None or metadata_actual.esta_vacio():
+            st.caption("Todavía no se ha detectado ningún hecho sobre el proyecto.")
+        else:
+            if metadata_actual.project_name:
+                st.markdown(f"**Proyecto:** {metadata_actual.project_name}")
+            if metadata_actual.assumed_team_size:
+                st.markdown(f"**Equipo:** {metadata_actual.assumed_team_size} personas")
+            if metadata_actual.mentioned_technologies:
+                st.markdown(f"**Tecnologías:** {', '.join(metadata_actual.mentioned_technologies)}")
+            if metadata_actual.agreed_scope:
+                st.markdown(f"**Alcance:** {metadata_actual.agreed_scope}")
+
+        if st.button("🔄 Nueva conversación"):
+            st.session_state.sesion_activa_id = crear_sesion().session_id
+            st.session_state.historial_conversacion = []
+            st.session_state.ultimo_resultado_conversacion = None
             st.rerun()
-elif st.session_state.ultimo_resultado is not None:
-    st.subheader("Resultado")
-    st.markdown(st.session_state.ultimo_resultado["text"])
+
+    with columna_chat:
+        for turno in st.session_state.historial_conversacion:
+            with st.chat_message(turno["role"]):
+                st.markdown(turno["content"])
+
+        with st.form("conversation_form", clear_on_submit=True):
+            transcript_input = st.text_area(
+                "Mensaje o transcripción de este turno",
+                placeholder="Ej.: 'El proyecto se llama BookFlow, equipo de 3 personas, usamos React y PostgreSQL.'",
+                height=120,
+            )
+            columna_tipo, columna_detalle, columna_formato = st.columns(3)
+            with columna_tipo:
+                conv_project_type = st.selectbox(
+                    "Tipo de proyecto",
+                    options=list(ProjectType),
+                    format_func=lambda v: PROJECT_TYPE_LABELS[v],
+                    key="conv_project_type",
+                )
+            with columna_detalle:
+                conv_detail_level = st.selectbox(
+                    "Nivel de detalle",
+                    options=list(DetailLevel),
+                    format_func=lambda v: DETAIL_LEVEL_LABELS[v],
+                    key="conv_detail_level",
+                )
+            with columna_formato:
+                conv_output_format = st.selectbox(
+                    "Formato de salida",
+                    options=list(OutputFormat),
+                    format_func=lambda v: OUTPUT_FORMAT_LABELS[v],
+                    key="conv_output_format",
+                )
+            adjuntos_subidos = st.file_uploader(
+                "Adjuntos (opcional): PDF o Word",
+                type=["pdf", "docx"],
+                accept_multiple_files=True,
+                help="El texto se extrae en local (Camino B, ver README) y se añade como contexto adicional.",
+            )
+            enviar_turno = st.form_submit_button("Enviar")
+
+        if enviar_turno:
+            if len(transcript_input.strip()) < 5:
+                st.error("Escribe al menos unas palabras para este turno.")
+            else:
+                sesion_actual = obtener_sesion(st.session_state.sesion_activa_id)
+                adjuntos_leidos = [(archivo.name, archivo.getvalue()) for archivo in (adjuntos_subidos or [])]
+                try:
+                    bloque_adjuntos = asyncio.run(construir_bloque_adjuntos(adjuntos_leidos))
+                except ValueError as exc:
+                    st.error(f"⚠️ No se pudo leer un adjunto: {exc}")
+                    bloque_adjuntos = None
+
+                if bloque_adjuntos is not None:
+                    descripcion_completa = (
+                        f"{transcript_input}\n\n{bloque_adjuntos}" if bloque_adjuntos else transcript_input
+                    )
+                    request_conversacion = EstimationRequest(
+                        description=descripcion_completa,
+                        project_type=conv_project_type,
+                        detail_level=conv_detail_level,
+                        output_format=conv_output_format,
+                    )
+                    st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
+                    try:
+                        resultado_conversacion = generate_session_estimation(sesion_actual, request_conversacion)
+                        st.session_state.historial_conversacion.append(
+                            {"role": "assistant", "content": resultado_conversacion["text"]}
+                        )
+                        st.session_state.ultimo_resultado_conversacion = resultado_conversacion
+                    except LLMServiceError as exc:
+                        st.session_state.historial_conversacion.append(
+                            {"role": "assistant", "content": f"⚠️ No se pudo generar la estimación: {exc}"}
+                        )
+                    st.rerun()

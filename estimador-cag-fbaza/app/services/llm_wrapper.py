@@ -100,6 +100,22 @@ def generar_estimacion_completa(
     `proveedor_preferido` ("anthropic"/"openai"/None): fuerza cual se
     intenta primero para ESTA llamada. None usa el de LLM_PROVIDER (.env).
     """
+    return generar_respuesta_chat(_mensajes(system_prompt, transcripcion), max_tokens, proveedor_preferido)
+
+
+def generar_respuesta_chat(mensajes: list[dict], max_tokens: int, proveedor_preferido: str | None = None) -> dict:
+    """Pide una respuesta al LLM a partir de un array `messages` ya construido (sin streaming).
+
+    QUE PROBLEMA RESUELVE (Sesion 5)
+    generar_estimacion_completa() siempre construia exactamente dos mensajes
+    (system + user), valido para una peticion aislada (Sesion 2-4). La
+    Sesion 5 introduce conversaciones multi-turno: el array que hay que
+    mandar al LLM es system + N turnos previos (ventana deslizante, ver
+    app/sessions.py) + el turno nuevo. Esta funcion acepta ese array ya
+    montado por quien llama (app/services/llm_service.py); el flujo de
+    peticion unica delega aqui mismo (ver generar_estimacion_completa()
+    arriba) para no duplicar la logica de fallback/logging/coste.
+    """
     settings = get_settings()
     proveedores = _proveedores_en_orden(settings, proveedor_preferido)
     if not proveedores:
@@ -110,7 +126,7 @@ def generar_estimacion_completa(
     for indice, proveedor in enumerate(proveedores):
         es_fallback = indice > 0
         call_logger = logger.bind(proveedor=proveedor["proveedor"], modelo=proveedor["modelo"], fallback=es_fallback)
-        call_logger.info("llm_call_started")
+        call_logger.info("llm_call_started", multi_turno=True)
         inicio = time.time()
 
         try:
@@ -118,14 +134,13 @@ def generar_estimacion_completa(
                 model=proveedor["modelo"],
                 custom_llm_provider=proveedor["proveedor"],
                 api_key=proveedor["api_key"],
-                messages=_mensajes(system_prompt, transcripcion),
+                messages=mensajes,
                 max_tokens=max_tokens,
             )
         except AuthenticationError as exc:
             call_logger.error("llm_call_failed", error_type="AuthenticationError", error_msg=str(exc))
             raise LLMServiceError(f"Clave de API invalida para {proveedor['proveedor']}: {exc}") from exc
         except (RateLimitError, ServiceUnavailableError, Timeout) as exc:
-            # Problemas temporales del proveedor: merece la pena rotar.
             latencia_ms = round((time.time() - inicio) * 1000, 1)
             call_logger.warning(
                 "llm_call_failed_rotando", error_type=type(exc).__name__, error_msg=str(exc), latency_ms=latencia_ms

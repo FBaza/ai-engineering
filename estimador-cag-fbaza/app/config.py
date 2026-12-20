@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     # cacheo: las transcripciones y el contexto CAG no cambian a menudo).
     CACHE_TTL_SECONDS: int = 86400
 
+    # Sesion 5: cuantos turnos (par user+assistant) conserva la ventana
+    # deslizante del historial conversacional antes de descartar los mas
+    # antiguos. El project_metadata (ver app/sessions.py) sobrevive al
+    # truncado porque vive en una estructura aparte.
+    MAX_CONVERSATION_TURNS: int = 6
+
     @model_validator(mode="after")
     def validar_clave_del_proveedor(self) -> "Settings":
         """Exige la clave del proveedor seleccionado (fail fast al arrancar, no en la primera peticion)."""

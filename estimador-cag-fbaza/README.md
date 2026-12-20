@@ -10,7 +10,11 @@ Incluye un formulario de producto en Streamlit (campos tipados, no chat), un wra
 de abstraccion de proveedores (Anthropic/OpenAI, con fallback automatico via
 `litellm`), cache de respuestas sobre Redis y logging estructurado (`structlog`).
 
-Ejercicios de las Sesiones 2, 3 y 4 del Master en AI Engineering (LIDR).
+Desde la Sesión 5 incluye también conversaciones con memoria (sesiones multi-turno
+con `project_metadata` persistente) y soporte de adjuntos (PDF/Word) como contexto
+adicional.
+
+Ejercicios de las Sesiones 2, 3, 4 y 5 del Master en AI Engineering (LIDR).
 
 ## Estructura
 
@@ -23,11 +27,14 @@ estimador-cag-fbaza/
 │   ├── config.py                # configuracion (Pydantic BaseSettings, .env)
 │   ├── logging_config.py        # logging estructurado (structlog)
 │   ├── routers/
-│   │   └── estimations.py       # POST /api/v1/estimate, POST /api/v1/estimate/stream
+│   │   ├── estimations.py       # POST /api/v1/estimate, POST /api/v1/estimate/stream
+│   │   └── sessions.py           # POST /api/v1/sessions, POST /api/v1/sessions/{id}/estimate (Sesion 5)
+│   ├── sessions.py               # estado conversacional: ConversationHistory, ProjectMetadata, Session (Sesion 5)
 │   ├── services/
 │   │   ├── llm_service.py       # renderiza el prompt + orquesta cache/wrapper
 │   │   ├── llm_wrapper.py       # abstraccion de proveedores (litellm) + fallback
 │   │   ├── cache_service.py     # cache exact-match sobre Redis
+│   │   ├── attachments.py        # extraccion de texto de adjuntos PDF/Word (Sesion 5, Camino B)
 │   │   └── pricing.py           # calculo de coste aproximado
 │   ├── schemas/
 │   │   └── estimation.py        # request/response tipados (Pydantic): enums, EstimationRequest/Response
@@ -101,10 +108,15 @@ uv sync
 uv run pytest
 ```
 
-Son tests de las plantillas de prompt (`app/prompts/estimation/v1/`): comprueban que
-el render incluye la descripcion, que `output_format`/`detail_level` cambian el texto
-del system prompt, que `reference_projects` es opcional y que `v2` usa delimitadores
-distintos a `v1`. No llaman a ningun LLM ni a Redis: corren en milisegundos.
+`tests/prompts/test_estimation_v1.py` son tests de las plantillas de prompt: comprueban
+que el render incluye la descripcion, que `output_format`/`detail_level` cambian el
+texto del system prompt, que `reference_projects` es opcional y que `v2` usa
+delimitadores distintos a `v1`. No llaman a ningun LLM ni a Redis: corren en
+milisegundos.
+
+`tests/test_sessions.py` (Sesión 5) son tests de integración que **sí llaman al LLM
+de verdad** (necesitan una clave de API real en `.env`) — ver la sección "Sesión 5"
+más abajo.
 
 ## Comprobar que el cache esta funcionando
 
@@ -164,3 +176,115 @@ Ver `transcripcion_ejemplo.md` para otro ejemplo de body de entrada.
   con una llamada anterior (cambiar de version de prompt invalida el cache de forma
   implicita, sin borrar nada a mano).
 - Las claves de API nunca van en el codigo: se cargan desde `.env` (en `.gitignore`).
+
+## Sesión 5: conversaciones con memoria y adjuntos
+
+Pestaña nueva en Streamlit (**💬 Conversación con memoria**) y endpoints nuevos en
+FastAPI (`POST /api/v1/sessions`, `POST /api/v1/sessions/{session_id}/estimate`) que
+añaden estado conversacional sobre el `estimator` de la Sesión 4, sin tocar el flujo
+de petición única (pestaña **📝 Petición única**, sigue igual).
+
+### Qué se construyó
+
+- **`ConversationHistory`** (`app/sessions.py`): historial bruto con ventana deslizante
+  (`MAX_CONVERSATION_TURNS=6` por defecto, configurable en `.env`). Al superarse, se
+  descartan los pares user/assistant más antiguos.
+- **`ProjectMetadata`**: hechos destilados del proyecto en curso (nombre, equipo,
+  tecnologías, alcance), en una estructura **separada** del historial — sobrevive al
+  truncado de la ventana deslizante, se inyecta en el system prompt en cada turno
+  (bloque `<project_metadata>` en `v1/system.j2` y su equivalente Markdown en `v2`).
+- **Adjuntos (PDF/Word)**: ver "Decisión: Camino B" más abajo.
+- **Sesiones en memoria del proceso** (sin BBDD ni Redis): deliberadamente simple,
+  no sobrevive a un reinicio del servicio — decisión explícita de la propia lección,
+  no una limitación de tiempo.
+
+### Decisión: Camino B (extracción local) para adjuntos, no Camino A (multimodal)
+
+El enunciado ofrece dos caminos para los adjuntos. Se eligió el **Camino B**
+(extracción local de texto con `PyMuPDF` para PDF y `python-docx` para Word,
+concatenado al prompt con delimitadores `<attachment>`), **no** el Camino A (subida
+directa a la Files API del proveedor), por un motivo específico de este proyecto: el
+wrapper (`llm_wrapper.py`) tiene fallback real entre Anthropic/OpenAI desde la
+Sesión 3. Un `file_id` subido a la Files API de un proveedor no es válido para el
+otro, así que el Camino A obligaría a re-subir el adjunto al proveedor de respaldo
+dentro de la lógica de fallback ya existente — más código y más puntos de fallo que
+el Camino B, justo la ventaja de simplicidad que se le atribuye a A. El Camino B
+extrae el texto una sola vez y ese texto viaja igual a cualquier proveedor en
+cualquier intento de fallback. Detalle completo en `DECISIONS.md` (D-043, proyecto de
+seguimiento del curso).
+
+**`PyMuPDF` en vez de `pypdf`**: por su extractor de tablas dedicado
+(`page.find_tables()`), que reconstruye filas/columnas razonablemente bien (volcadas
+aquí a Markdown) — `pypdf` extrae solo texto plano por posición y las tablas pierden
+la estructura.
+
+**Limitación aceptada y verificada**: los diagramas/gráficos del documento **no se
+capturan** por este camino — solo texto y tablas. Si en el futuro hace falta soporte
+real de contenido visual, valorar `Docling`/`MarkItDown` (usan modelos multimodales
+internamente), aceptando la dependencia de un servicio externo nuevo.
+
+### Decisión: heurística (regex + vocabulario), no LLM extractor, para actualizar `project_metadata`
+
+El enunciado ofrece dos caminos para actualizar la memoria tras cada turno. Se eligió
+la **heurística simple** (`actualizar_metadata()` en `app/sessions.py`): coste cero,
+sin latencia añadida. Verificado con una llamada real: el sistema detectó
+correctamente nombre de proyecto, tamaño de equipo y tecnologías mencionadas de una
+conversación real.
+
+**Limitación conocida**: la heurística escanea el turno completo (lo que escribe el
+usuario **y** lo que responde el LLM), así que una tecnología que el modelo propone
+como *asunción* (p. ej. "asumiré que usáis Django") se registra igual que una
+confirmada explícitamente por el usuario — no distingue "mencionado" de "propuesto".
+Si esto resulta un problema en uso real, el LLM extractor (segunda llamada al LLM,
+más robusto pero con coste y latencia extra) es la alternativa documentada en la
+lección y queda como mejora en `BACKLOG.md` del proyecto de seguimiento.
+
+### Decisión: el flujo de sesión NO usa el cache de Redis
+
+`generate_session_estimation()` (`app/services/llm_service.py`) no pasa por
+`cache_service.py`. El cache indexa por hash de `system+user+modelo`; en una
+conversación multi-turno, el mismo texto de usuario puede repetirse en sesiones con
+historiales distintos, y devolver una respuesta cacheada ignoraría el contexto real
+de la sesión activa. El cache sigue aplicando normalmente al flujo de petición única.
+
+### Decisión: sin streaming en el flujo de sesión
+
+El flujo de petición única sigue usando streaming (`st.write_stream`); el flujo de
+sesión usa `generate_session_estimation()` sin streaming, por alcance — el enunciado
+no lo pide para este endpoint y añadir streaming al historial multi-turno (con
+reconstrucción de `request_id`/metadatos igual que en `generate_estimation_streaming`)
+queda como mejora futura si hace falta.
+
+### Fuera de alcance (explícito en el enunciado)
+
+El patrón **tier** (prompts adaptativos por perfil) y **Actor-Critic-Boss** son
+contenido del directo del 22/12, no de este ejercicio — no se implementan aquí.
+
+### Probar el flujo de sesión
+
+Vía Streamlit: pestaña "💬 Conversación con memoria" — escribe un mensaje, adjunta
+opcionalmente un PDF/Word, revisa el panel "🧠 Memoria del proyecto" tras cada turno.
+
+Vía HTTP:
+```bash
+curl -X POST http://localhost:8000/api/v1/sessions
+# {"session_id": "..."}
+
+curl -X POST http://localhost:8000/api/v1/sessions/<session_id>/estimate \
+  -F "transcript=El proyecto se llama BookFlow. Equipo de 3 personas. Usamos React y PostgreSQL." \
+  -F "project_type=web_saas" \
+  -F "detail_level=summary" \
+  -F "output_format=narrative"
+
+# Con un adjunto:
+curl -X POST http://localhost:8000/api/v1/sessions/<session_id>/estimate \
+  -F "transcript=Backend para gestionar pedidos." \
+  -F "project_type=web_saas" -F "detail_level=detailed" -F "output_format=narrative" \
+  -F "attachments=@especificacion.pdf;type=application/pdf"
+```
+
+Tests (`tests/test_sessions.py`, llamadas reales al LLM, sin mocks): una sesión que
+enlaza dos peticiones y verifica que `project_metadata` se actualiza; una petición
+con un PDF adjunto que verifica que su contenido influye en la respuesta del LLM; y
+un envío de más turnos que `MAX_CONVERSATION_TURNS` que verifica que el historial
+nunca supera la ventana configurada.

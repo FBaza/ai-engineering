@@ -21,6 +21,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from app.logging_config import get_logger
 from app.schemas.estimation import EstimationRequest
+from app.sessions import ProjectMetadata
 
 logger = get_logger(componente="prompt_loader")
 
@@ -51,7 +52,9 @@ def _entorno(version: str) -> Environment:
     )
 
 
-def render_estimation_prompt(request: EstimationRequest, version: str = "v1") -> tuple[str, str]:
+def render_estimation_prompt(
+    request: EstimationRequest, version: str = "v1", project_metadata: ProjectMetadata | None = None
+) -> tuple[str, str]:
     """Renderiza el system y el user prompt de una peticion de estimacion.
 
     Devuelve `(system, user)`, listos para mandar al wrapper
@@ -59,9 +62,16 @@ def render_estimation_prompt(request: EstimationRequest, version: str = "v1") ->
     concatenados en uno. Cambiar la version (`v1` -> `v2`...) es cambiar
     el parametro `version`; el resto del codigo que llama a esta funcion
     no cambia.
+
+    `project_metadata` (Sesion 5, opcional): si se aporta, el system prompt
+    incluye un bloque `<project_metadata>` con los hechos conocidos del
+    proyecto en curso (ver app/sessions.py). Se regenera en CADA llamada a
+    partir del valor actual, nunca se cachea entre turnos: asi, aunque el
+    turno donde se mencionó un hecho haya caído fuera de la ventana
+    deslizante del historial, el hecho sigue presente en el prompt.
     """
     entorno = _entorno(version)
-    contexto = {"request": request}
+    contexto = {"request": request, "project_metadata": project_metadata}
     system = entorno.get_template("system.j2").render(**contexto)
     user = entorno.get_template("user.j2").render(**contexto)
 

@@ -2,7 +2,7 @@ from fastapi import FastAPI
 
 from app.config import get_settings
 from app.logging_config import configure_logging
-from app.routers import estimations
+from app.routers import estimations, sessions
 
 # Antes del resto: sin esto, structlog usa su configuracion por defecto y
 # nunca aplica APP_ENV (JSON en produccion) ni LOG_LEVEL.
@@ -23,6 +23,7 @@ app = FastAPI(
 )
 
 app.include_router(estimations.router)
+app.include_router(sessions.router)
 
 
 @app.get("/health")

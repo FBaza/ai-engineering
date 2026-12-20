@@ -14,6 +14,7 @@ wrapper).
 
 import uuid
 from collections.abc import Generator
+from datetime import datetime
 
 import structlog
 
@@ -24,8 +25,9 @@ from app.schemas.estimation import EstimationRequest
 from app.services import llm_wrapper
 from app.services.cache_service import CacheService
 from app.services.llm_wrapper import LLMServiceError  # re-exportado: quien ya importaba esto desde aqui sigue funcionando
+from app.sessions import Session, actualizar_metadata
 
-__all__ = ["LLMServiceError", "generate_estimation", "generate_estimation_streaming"]
+__all__ = ["LLMServiceError", "generate_estimation", "generate_estimation_streaming", "generate_session_estimation"]
 
 logger = get_logger(componente="llm_service")
 
@@ -122,6 +124,63 @@ def generate_estimation(
             cache.guardar(user_prompt, modelo, system_prompt, resultado)
 
         return resultado
+
+
+def generate_session_estimation(
+    session: Session, request: EstimationRequest, prompt_version: str = DEFAULT_PROMPT_VERSION
+) -> dict:
+    """Estimacion DENTRO de una sesion conversacional (Sesion 5): con memoria e historial.
+
+    Diferencias deliberadas frente a generate_estimation():
+
+    1. El system prompt se renderiza con `project_metadata` de la sesion
+       (ver render_estimation_prompt()), asi que los hechos ya establecidos
+       del proyecto en curso viajan en CADA turno, sobrevivan o no en la
+       ventana deslizante del historial.
+    2. Los mensajes que se mandan al LLM son system + historial (ventana
+       deslizante, `session.history.to_messages_list()`) + el turno nuevo,
+       via `llm_wrapper.generar_respuesta_chat()` (no
+       `generar_estimacion_completa()`, pensada solo para peticiones
+       aisladas de dos mensajes).
+    3. NO pasa por el cache de Redis (cache_service.py): el cache cachea por
+       hash de system+user, y aqui el mismo texto de usuario puede repetirse
+       en conversaciones distintas con historiales distintos - devolver una
+       respuesta cacheada ignoraria el contexto real de ESTA sesion. El
+       cache sigue aplicando normalmente al flujo de peticion unica
+       (generate_estimation()).
+    4. Tras la respuesta, actualiza el historial Y el project_metadata de la
+       sesion (mutacion in-place: `session` es el mismo objeto guardado en
+       el diccionario en memoria de app/sessions.py).
+    """
+    request_id = uuid.uuid4().hex[:8]
+    with structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id):
+        system_prompt, user_prompt = render_estimation_prompt(
+            request, version=prompt_version, project_metadata=session.project_metadata
+        )
+        mensajes = [{"role": "system", "content": system_prompt}, *session.history.to_messages_list(), {"role": "user", "content": user_prompt}]
+
+        resultado_wrapper = llm_wrapper.generar_respuesta_chat(mensajes, max_tokens=MAX_TOKENS)
+        texto_respuesta = resultado_wrapper["estimation"]
+
+        session.history.add_turn(user_prompt, texto_respuesta)
+        session.project_metadata = actualizar_metadata(session.project_metadata, user_prompt, texto_respuesta)
+        session.updated_at = datetime.utcnow()
+
+        logger.info("session_metadata_updated", project_metadata=session.project_metadata.model_dump())
+
+        return {
+            "text": texto_respuesta,
+            "prompt_version": prompt_version,
+            "model": resultado_wrapper["model"],
+            "provider": resultado_wrapper["provider"],
+            "tokens_in": resultado_wrapper["tokens_in"],
+            "tokens_out": resultado_wrapper["tokens_out"],
+            "cost_usd": resultado_wrapper["cost_usd"],
+            "latency_ms": resultado_wrapper["latency_ms"],
+            "fallback_used": resultado_wrapper["fallback_used"],
+            "cache_hit": False,
+            "request_id": request_id,
+        }
 
 
 def generate_estimation_streaming(
