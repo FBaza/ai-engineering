@@ -103,7 +103,12 @@ def generar_estimacion_completa(
     return generar_respuesta_chat(_mensajes(system_prompt, transcripcion), max_tokens, proveedor_preferido)
 
 
-def generar_respuesta_chat(mensajes: list[dict], max_tokens: int, proveedor_preferido: str | None = None) -> dict:
+def generar_respuesta_chat(
+    mensajes: list[dict],
+    max_tokens: int,
+    proveedor_preferido: str | None = None,
+    response_format: dict | None = None,
+) -> dict:
     """Pide una respuesta al LLM a partir de un array `messages` ya construido (sin streaming).
 
     QUE PROBLEMA RESUELVE (Sesion 5)
@@ -115,6 +120,13 @@ def generar_respuesta_chat(mensajes: list[dict], max_tokens: int, proveedor_pref
     montado por quien llama (app/services/llm_service.py); el flujo de
     peticion unica delega aqui mismo (ver generar_estimacion_completa()
     arriba) para no duplicar la logica de fallback/logging/coste.
+
+    `response_format` (opcional): se pasa tal cual a `litellm.completion()`.
+    Lo usa el extractor LLM de memoria (actualizar_metadata_llm_extractor()
+    en llm_service.py) con `{"type": "json_object"}` para forzar una
+    respuesta JSON parseable - litellm la traduce al mecanismo nativo de
+    cada proveedor (Structured Outputs en OpenAI, tool use forzado en
+    Anthropic), sin que esta funcion tenga que saber la diferencia.
     """
     settings = get_settings()
     proveedores = _proveedores_en_orden(settings, proveedor_preferido)
@@ -130,12 +142,14 @@ def generar_respuesta_chat(mensajes: list[dict], max_tokens: int, proveedor_pref
         inicio = time.time()
 
         try:
+            kwargs_extra = {"response_format": response_format} if response_format else {}
             respuesta = litellm.completion(
                 model=proveedor["modelo"],
                 custom_llm_provider=proveedor["proveedor"],
                 api_key=proveedor["api_key"],
                 messages=mensajes,
                 max_tokens=max_tokens,
+                **kwargs_extra,
             )
         except AuthenticationError as exc:
             call_logger.error("llm_call_failed", error_type="AuthenticationError", error_msg=str(exc))

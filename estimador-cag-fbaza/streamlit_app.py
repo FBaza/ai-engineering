@@ -322,24 +322,60 @@ with tab_conversacion:
         "Sesión 5: la conversación mantiene memoria entre turnos (`project_metadata`) e historial con "
         "ventana deslizante, y acepta adjuntos (PDF/Word) como contexto adicional."
     )
+    st.caption(
+        "⚠️ Esta pestaña hace **2 llamadas al LLM por turno** (la estimación + la extracción de memoria "
+        "con LLM, que corre siempre en paralelo a la heurística para poder compararlas)."
+    )
 
     columna_chat, columna_memoria = st.columns([2, 1])
+
+    def _pintar_metadata(metadata, titulo: str) -> None:
+        st.markdown(f"**{titulo}**")
+        if metadata.esta_vacio():
+            st.caption("Sin hechos detectados todavía.")
+            return
+        if metadata.project_name:
+            st.markdown(f"- **Proyecto:** {metadata.project_name}")
+        if metadata.assumed_team_size:
+            st.markdown(f"- **Equipo:** {metadata.assumed_team_size} personas")
+        if metadata.mentioned_technologies:
+            st.markdown(f"- **Tecnologías:** {', '.join(metadata.mentioned_technologies)}")
+        if metadata.agreed_scope:
+            st.markdown(f"- **Alcance:** {metadata.agreed_scope}")
+        if metadata.additional_facts:
+            st.markdown("- **Otros hechos:**")
+            for hecho in metadata.additional_facts:
+                st.markdown(f"  - {hecho}")
 
     with columna_memoria:
         st.subheader("🧠 Memoria del proyecto")
         sesion_actual = obtener_sesion(st.session_state.sesion_activa_id)
-        metadata_actual = sesion_actual.project_metadata if sesion_actual else None
-        if metadata_actual is None or metadata_actual.esta_vacio():
+
+        fuentes = ["heuristica", "llm_extractor"]
+        etiquetas_fuente = {"heuristica": "Heurística (regex, coste 0)", "llm_extractor": "LLM extractor (2ª llamada)"}
+        fuente_elegida = st.radio(
+            "Qué memoria dirige la conversación",
+            options=fuentes,
+            format_func=lambda v: etiquetas_fuente[v],
+            index=fuentes.index(sesion_actual.metadata_source) if sesion_actual else 0,
+            help="Las dos memorias se calculan siempre; esto solo decide cuál de las dos ve el LLM al generar la estimación.",
+        )
+        if sesion_actual is not None and fuente_elegida != sesion_actual.metadata_source:
+            sesion_actual.metadata_source = fuente_elegida
+
+        if sesion_actual is None:
             st.caption("Todavía no se ha detectado ningún hecho sobre el proyecto.")
         else:
-            if metadata_actual.project_name:
-                st.markdown(f"**Proyecto:** {metadata_actual.project_name}")
-            if metadata_actual.assumed_team_size:
-                st.markdown(f"**Equipo:** {metadata_actual.assumed_team_size} personas")
-            if metadata_actual.mentioned_technologies:
-                st.markdown(f"**Tecnologías:** {', '.join(metadata_actual.mentioned_technologies)}")
-            if metadata_actual.agreed_scope:
-                st.markdown(f"**Alcance:** {metadata_actual.agreed_scope}")
+            activa = sesion_actual.metadata_source
+            _pintar_metadata(
+                sesion_actual.project_metadata_heuristica,
+                "🟢 Heurística (activa)" if activa == "heuristica" else "⚪ Heurística (sombra)",
+            )
+            st.divider()
+            _pintar_metadata(
+                sesion_actual.project_metadata_llm,
+                "🟢 LLM extractor (activa)" if activa == "llm_extractor" else "⚪ LLM extractor (sombra)",
+            )
 
         if st.button("🔄 Nueva conversación"):
             st.session_state.sesion_activa_id = crear_sesion().session_id

@@ -59,4 +59,10 @@ Esta conversación ya tiene hechos establecidos sobre el proyecto en curso. Trá
 {% if project_metadata.agreed_scope %}
 - Alcance acordado: {{ project_metadata.agreed_scope }}
 {% endif %}
+{% if project_metadata.additional_facts %}
+- Otros hechos relevantes:
+{% for hecho in project_metadata.additional_facts %}
+  - {{ hecho }}
+{% endfor %}
+{% endif %}
 {% endif %}

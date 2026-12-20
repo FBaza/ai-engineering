@@ -26,6 +26,7 @@ de despliegue y produccion, no a esta sesion de arquitectura CAG).
 
 import re
 from datetime import datetime
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -57,15 +58,25 @@ class ProjectMetadata(BaseModel):
     """Hechos destilados sobre el proyecto en curso, independientes del historial.
 
     Los cuatro campos que pide el enunciado ("nombre, equipo asumido,
-    tecnologias mencionadas, alcance acordado"). Se inyectan en el system
-    prompt en cada turno (ver app/prompts/loader.py) y se actualizan tras
-    cada respuesta del LLM (ver actualizar_metadata() mas abajo).
+    tecnologias mencionadas, alcance acordado"), mas `additional_facts`:
+    hechos relevantes que no encajan en ninguno de los cuatro campos
+    anteriores. La heuristica (actualizar_metadata_heuristica(), mas abajo)
+    NUNCA rellena `additional_facts` - por diseno, no por descuido: una
+    heuristica de regex/vocabulario solo puede detectar lo que ya sabe
+    buscar, nunca una categoria de hecho que no se le ha programado. Solo
+    el extractor LLM (actualizar_metadata_llm_extractor(), en
+    app/services/llm_service.py, porque necesita llamar al LLM) puede
+    poblarlo, al entender el lenguaje en vez de emparejar patrones fijos.
+
+    Se inyectan en el system prompt en cada turno (ver app/prompts/loader.py)
+    y se actualizan tras cada respuesta del LLM.
     """
 
     project_name: str | None = None
     assumed_team_size: int | None = None
     mentioned_technologies: list[str] = Field(default_factory=list)
     agreed_scope: str | None = None
+    additional_facts: list[str] = Field(default_factory=list)
 
     def esta_vacio(self) -> bool:
         return (
@@ -73,6 +84,7 @@ class ProjectMetadata(BaseModel):
             and self.assumed_team_size is None
             and not self.mentioned_technologies
             and self.agreed_scope is None
+            and not self.additional_facts
         )
 
 
@@ -104,14 +116,41 @@ class ConversationHistory(BaseModel):
         return [{"role": turno.role, "content": turno.content} for turno in self.turns]
 
 
+MetadataSource = Literal["heuristica", "llm_extractor"]
+
+
 class Session(BaseModel):
-    """Una conversacion en curso: identificador + historial + memoria del proyecto."""
+    """Una conversacion en curso: identificador + historial + dos memorias del proyecto en paralelo.
+
+    DOS MEMORIAS, NO UNA
+    Se mantienen SIEMPRE las dos (`project_metadata_heuristica` y
+    `project_metadata_llm`), actualizadas en cada turno sin importar cual
+    este activa - ver generate_session_estimation() en llm_service.py. Esto
+    es deliberado: si solo se actualizara la memoria "apagada" cuando el
+    usuario la activa, esa memoria aparecería vacía al activarla a mitad de
+    conversacion, ignorando lo ya acumulado por la otra via. Mantener las
+    dos vivas desde el principio permite cambiar `metadata_source` en
+    cualquier turno sin perder continuidad.
+
+    `metadata_source` decide cual de las dos memorias se inyecta de verdad
+    en el `<project_metadata>` que ve el LLM al generar la estimacion (ver
+    metadata_activa()); la otra sigue calculandose, solo que no influye en
+    la conversacion - es la memoria "sombra", puramente informativa/comparativa.
+    """
 
     session_id: str = Field(default_factory=lambda: uuid4().hex)
     history: ConversationHistory = Field(default_factory=ConversationHistory)
-    project_metadata: ProjectMetadata = Field(default_factory=ProjectMetadata)
+    project_metadata_heuristica: ProjectMetadata = Field(default_factory=ProjectMetadata)
+    project_metadata_llm: ProjectMetadata = Field(default_factory=ProjectMetadata)
+    metadata_source: MetadataSource = "heuristica"
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+    def metadata_activa(self) -> ProjectMetadata:
+        """La memoria que de verdad alimenta el prompt, segun `metadata_source`."""
+        if self.metadata_source == "llm_extractor":
+            return self.project_metadata_llm
+        return self.project_metadata_heuristica
 
 
 # Diccionario en memoria del proceso (ver docstring del modulo: deliberadamente
@@ -138,21 +177,27 @@ _PATRON_EQUIPO = re.compile(
     r"(\d+)\s*(?:personas?|developers?|ingenieros?|engineers?)",
     re.IGNORECASE,
 )
+_PATRON_ALCANCE = re.compile(
+    r"(?:alcance (?:acordado|es|acotado a)|scope (?:is|agreed))\s*:?\s*([^\.\n]{10,200})[\.\n]",
+    re.IGNORECASE,
+)
 
 
-def actualizar_metadata(metadata: ProjectMetadata, user_turn: str, assistant_turn: str) -> ProjectMetadata:
+def actualizar_metadata_heuristica(metadata: ProjectMetadata, user_turn: str, assistant_turn: str) -> ProjectMetadata:
     """Heuristica simple (regex + vocabulario) para extraer hechos del ultimo turno.
 
-    POR QUE HEURISTICA Y NO LLM EXTRACTOR
-    El enunciado (Paso 4) ofrece dos caminos validos: una heuristica simple
-    (coste cero, latencia despreciable) o una segunda llamada al LLM que
-    devuelva el ProjectMetadata actualizado (mas robusta frente a variaciones
-    de lenguaje, pero con coste y latencia extra por turno). Se elige la
-    heuristica por el mismo motivo que el Camino B de adjuntos (D-043): el
-    plazo de hoy no permite el desarrollo y la verificacion con llamadas
-    reales que exigiria calibrar un segundo prompt de extraccion. Queda en
-    BACKLOG.md como mejora si el dominio real resulta demasiado variado para
-    una heuristica.
+    POR QUE HEURISTICA Y NO (SOLO) LLM EXTRACTOR
+    El enunciado (Paso 4) ofrece dos caminos validos: esta heuristica (coste
+    cero, latencia despreciable) o una segunda llamada al LLM (mas robusta,
+    con coste y latencia extra). Se mantienen AMBAS a la vez (ver Session
+    mas arriba) para poder compararlas en paralelo - no es una u otra.
+
+    LIMITACION ESTRUCTURAL (a proposito, no un bug): esta funcion NUNCA
+    rellena `additional_facts`, ni reconoce mas tecnologias que las de
+    `TECNOLOGIAS_CONOCIDAS`, ni mas formulaciones de nombre/equipo/alcance
+    que las que cubren sus regex. Una heuristica solo encuentra lo que ya
+    sabe buscar - es la limitacion que motiva comparar contra el extractor
+    LLM (actualizar_metadata_llm_extractor(), en app/services/llm_service.py).
 
     Solo rellena un campo si todavia esta vacio (no pisa un hecho ya
     establecido con una deteccion mas debil de un turno posterior) o anade
@@ -170,6 +215,11 @@ def actualizar_metadata(metadata: ProjectMetadata, user_turn: str, assistant_tur
         coincidencia = _PATRON_EQUIPO.search(combinado)
         if coincidencia:
             actualizaciones["assumed_team_size"] = int(coincidencia.group(1))
+
+    if metadata.agreed_scope is None:
+        coincidencia = _PATRON_ALCANCE.search(combinado)
+        if coincidencia:
+            actualizaciones["agreed_scope"] = coincidencia.group(1).strip()
 
     tecnologias_encontradas = {tecnologia for tecnologia in TECNOLOGIAS_CONOCIDAS if tecnologia in combinado}
     if tecnologias_encontradas:

@@ -55,10 +55,11 @@ async def test_sesion_enlaza_dos_peticiones_y_actualiza_project_metadata() -> No
 
     sesion = obtener_sesion(session_id)
     assert sesion is not None
-    assert sesion.project_metadata.project_name == "bookflow"
-    assert sesion.project_metadata.assumed_team_size == 3
-    assert "react" in sesion.project_metadata.mentioned_technologies
-    assert "postgresql" in sesion.project_metadata.mentioned_technologies
+    # project_metadata_heuristica es la fuente activa por defecto (metadata_source="heuristica").
+    assert sesion.project_metadata_heuristica.project_name == "bookflow"
+    assert sesion.project_metadata_heuristica.assumed_team_size == 3
+    assert "react" in sesion.project_metadata_heuristica.mentioned_technologies
+    assert "postgresql" in sesion.project_metadata_heuristica.mentioned_technologies
 
 
 async def test_peticion_con_adjunto_pdf_influye_en_la_estimacion() -> None:
@@ -123,3 +124,71 @@ async def test_historial_respeta_la_ventana_deslizante_de_max_turnos() -> None:
     sesion = obtener_sesion(session_id)
     assert sesion is not None
     assert len(sesion.history.turns) == max_turnos * 2
+
+
+async def test_llm_extractor_detecta_mas_que_la_heuristica_y_cambiar_fuente_no_pierde_memoria() -> None:
+    """Verifica el comportamiento de las dos memorias en paralelo (ver DECISIONS.md):
+
+    - Las dos memorias (heuristica y LLM extractor) se actualizan SIEMPRE, en cada turno,
+      sin importar cual este activa.
+    - La heuristica detecta `agreed_scope` (hueco corregido) pero nunca tecnologias fuera
+      de su vocabulario cerrado (TECNOLOGIAS_CONOCIDAS).
+    - El LLM extractor sí detecta tecnologias no listadas y captura hechos que no encajan
+      en los otros campos (additional_facts).
+    - Cambiar `metadata_source` a mitad de conversacion no pierde lo acumulado por la otra via.
+    """
+    async with await _cliente() as cliente:
+        creada = await cliente.post("/api/v1/sessions")
+        session_id = creada.json()["session_id"]
+
+        # Turno 1: fuente activa por defecto = heuristica.
+        r1 = await cliente.post(
+            f"/api/v1/sessions/{session_id}/estimate",
+            data={
+                "transcript": (
+                    "El proyecto se llama Fenix. El equipo asumido es de 5 personas. "
+                    "El alcance acordado es: solo backend y API REST, sin frontend. "
+                    "Vamos a usar Svelte para un panel interno, presupuesto maximo 5000 euros, "
+                    "y el cliente no quiere microservicios."
+                ),
+                "project_type": "web_saas",
+                "detail_level": "summary",
+                "output_format": "narrative",
+            },
+        )
+        assert r1.status_code == 200
+
+        # Turno 2: cambiamos la fuente activa a llm_extractor.
+        r2 = await cliente.post(
+            f"/api/v1/sessions/{session_id}/estimate",
+            data={
+                "transcript": "Tambien usaremos Rust para un microservicio de calculo intensivo.",
+                "project_type": "web_saas",
+                "detail_level": "summary",
+                "output_format": "narrative",
+                "metadata_source": "llm_extractor",
+            },
+        )
+        assert r2.status_code == 200
+
+    from app.sessions import obtener_sesion
+
+    sesion = obtener_sesion(session_id)
+    assert sesion is not None
+    assert sesion.metadata_source == "llm_extractor"
+
+    # Heuristica: arreglo de agreed_scope, y nunca detecta tecnologias fuera de su vocabulario.
+    assert sesion.project_metadata_heuristica.agreed_scope is not None
+    assert "backend" in sesion.project_metadata_heuristica.agreed_scope.lower()
+    tecnologias_heuristica = {t.lower() for t in sesion.project_metadata_heuristica.mentioned_technologies}
+    assert "svelte" not in tecnologias_heuristica
+    assert "rust" not in tecnologias_heuristica
+
+    # LLM extractor: detecta ambas tecnologias (acumuladas de los dos turnos, aunque solo
+    # el turno 2 fue "activo" - confirma que se actualiza SIEMPRE, no solo cuando esta activa).
+    tecnologias_llm = {t.lower() for t in sesion.project_metadata_llm.mentioned_technologies}
+    assert "svelte" in tecnologias_llm
+    assert "rust" in tecnologias_llm
+    # additional_facts: algo del presupuesto/microservicios que no encaja en los otros campos.
+    hechos_extra = " ".join(sesion.project_metadata_llm.additional_facts).lower()
+    assert "5000" in hechos_extra or "presupuesto" in hechos_extra or "microservicio" in hechos_extra

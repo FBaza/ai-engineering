@@ -12,6 +12,7 @@ del negocio: renderizar el prompt (arriba) y el cache (abajo, delante del
 wrapper).
 """
 
+import re
 import uuid
 from collections.abc import Generator
 from datetime import datetime
@@ -25,9 +26,15 @@ from app.schemas.estimation import EstimationRequest
 from app.services import llm_wrapper
 from app.services.cache_service import CacheService
 from app.services.llm_wrapper import LLMServiceError  # re-exportado: quien ya importaba esto desde aqui sigue funcionando
-from app.sessions import Session, actualizar_metadata
+from app.sessions import ProjectMetadata, Session, actualizar_metadata_heuristica
 
-__all__ = ["LLMServiceError", "generate_estimation", "generate_estimation_streaming", "generate_session_estimation"]
+__all__ = [
+    "LLMServiceError",
+    "generate_estimation",
+    "generate_estimation_streaming",
+    "generate_session_estimation",
+    "actualizar_metadata_llm_extractor",
+]
 
 logger = get_logger(componente="llm_service")
 
@@ -126,6 +133,80 @@ def generate_estimation(
         return resultado
 
 
+_EXTRACTION_PROMPT = """Recibes el estado actual de la memoria de una conversacion de estimacion de software (ProjectMetadata) y el ultimo turno (usuario + asistente). Tu tarea: producir un ProjectMetadata actualizado que incorpore los hechos nuevos revelados en el turno.
+
+Reglas:
+- Solo actualiza un campo cuando el turno aporte evidencia clara.
+- Conserva los valores existentes salvo que el usuario los revise explicitamente.
+- Para mentioned_technologies, anade elementos nuevos sin duplicar los existentes.
+- additional_facts: hechos relevantes sobre el proyecto que NO encajen en los otros campos (presupuesto, restricciones, decisiones de alcance, plazos, integraciones obligatorias...). Anade solo hechos nuevos, sin repetir lo que ya dicen los otros campos.
+- Si no hay ningun hecho nuevo relevante, devuelve los mismos valores que la memoria actual.
+
+Memoria actual (JSON):
+{current_metadata_json}
+
+Ultimo turno:
+USUARIO: {user_turn}
+ASISTENTE: {assistant_turn}
+
+Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto (sin texto adicional):
+{{"project_name": string o null, "assumed_team_size": integer o null, "mentioned_technologies": [string], "agreed_scope": string o null, "additional_facts": [string]}}
+"""
+
+# JSON pequeno: 500 tokens es de sobra para un ProjectMetadata completo.
+_EXTRACTION_MAX_TOKENS = 500
+
+_PATRON_BLOQUE_CODIGO = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)
+
+
+def _limpiar_json_markdown(texto: str) -> str:
+    """Quita el envoltorio ```json ... ``` que algunos proveedores anaden pese a `response_format`.
+
+    HALLAZGO REAL (verificado con una llamada real a Anthropic, no de memoria)
+    `response_format={"type": "json_object"}` esta documentado como soportado
+    por litellm para forzar JSON, y funciona asi en OpenAI (Structured
+    Outputs). Con Anthropic via litellm, en la practica el modelo (aqui
+    `claude-haiku-4-5`) sigue devolviendo el JSON envuelto en un bloque de
+    codigo Markdown (```json ... ```), lo que rompe
+    `ProjectMetadata.model_validate_json()` con un error de parseo. Se quita
+    el envoltorio aqui, de forma defensiva, en vez de asumir que
+    `response_format` ya deja el texto limpio.
+    """
+    return _PATRON_BLOQUE_CODIGO.sub("", texto.strip()).strip()
+
+
+def actualizar_metadata_llm_extractor(metadata: ProjectMetadata, user_turn: str, assistant_turn: str) -> ProjectMetadata:
+    """Segunda llamada al LLM que devuelve el ProjectMetadata actualizado (ver app/sessions.py).
+
+    Alternativa a actualizar_metadata_heuristica(): en vez de regex/vocabulario
+    fijo, usa la comprension de lenguaje del LLM para detectar hechos con
+    cualquier formulacion y tecnologias no listadas en TECNOLOGIAS_CONOCIDAS,
+    y es la UNICA via que puede poblar `additional_facts` (hechos que no
+    encajan en los otros campos) - una heuristica no puede detectar una
+    categoria de hecho que no se le ha programado de antemano.
+
+    FAIL-OPEN: si esta llamada falla (proveedor caido, JSON invalido...), se
+    registra un aviso y se devuelve la metadata SIN CAMBIOS, nunca se
+    propaga el error - esta memoria es la "sombra" (ver Session.metadata_source
+    en app/sessions.py); un fallo aqui no debe romper el turno si la fuente
+    activa es la heuristica.
+    """
+    prompt = _EXTRACTION_PROMPT.format(
+        current_metadata_json=metadata.model_dump_json(), user_turn=user_turn, assistant_turn=assistant_turn
+    )
+    try:
+        resultado = llm_wrapper.generar_respuesta_chat(
+            [{"role": "user", "content": prompt}],
+            max_tokens=_EXTRACTION_MAX_TOKENS,
+            response_format={"type": "json_object"},
+        )
+        texto_json = _limpiar_json_markdown(resultado["estimation"])
+        return ProjectMetadata.model_validate_json(texto_json)
+    except (LLMServiceError, ValueError) as exc:
+        logger.warning("metadata_llm_extractor_failed", error=str(exc))
+        return metadata
+
+
 def generate_session_estimation(
     session: Session, request: EstimationRequest, prompt_version: str = DEFAULT_PROMPT_VERSION
 ) -> dict:
@@ -133,10 +214,11 @@ def generate_session_estimation(
 
     Diferencias deliberadas frente a generate_estimation():
 
-    1. El system prompt se renderiza con `project_metadata` de la sesion
-       (ver render_estimation_prompt()), asi que los hechos ya establecidos
-       del proyecto en curso viajan en CADA turno, sobrevivan o no en la
-       ventana deslizante del historial.
+    1. El system prompt se renderiza con la memoria ACTIVA de la sesion
+       (`session.metadata_activa()` - heuristica o LLM extractor, segun
+       `session.metadata_source`; ver render_estimation_prompt()), asi que
+       los hechos ya establecidos del proyecto en curso viajan en CADA
+       turno, sobrevivan o no en la ventana deslizante del historial.
     2. Los mensajes que se mandan al LLM son system + historial (ventana
        deslizante, `session.history.to_messages_list()`) + el turno nuevo,
        via `llm_wrapper.generar_respuesta_chat()` (no
@@ -148,14 +230,18 @@ def generate_session_estimation(
        respuesta cacheada ignoraria el contexto real de ESTA sesion. El
        cache sigue aplicando normalmente al flujo de peticion unica
        (generate_estimation()).
-    4. Tras la respuesta, actualiza el historial Y el project_metadata de la
-       sesion (mutacion in-place: `session` es el mismo objeto guardado en
-       el diccionario en memoria de app/sessions.py).
+    4. Tras la respuesta, actualiza el historial Y **las dos** memorias de
+       la sesion (heuristica y LLM extractor), siempre las dos sin importar
+       cual este activa - ver el docstring de `Session` en app/sessions.py
+       sobre por que se mantienen ambas vivas en paralelo. Esto implica DOS
+       llamadas al LLM por turno (la estimacion + la extraccion), no una.
+       Mutacion in-place: `session` es el mismo objeto guardado en el
+       diccionario en memoria de app/sessions.py.
     """
     request_id = uuid.uuid4().hex[:8]
     with structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id):
         system_prompt, user_prompt = render_estimation_prompt(
-            request, version=prompt_version, project_metadata=session.project_metadata
+            request, version=prompt_version, project_metadata=session.metadata_activa()
         )
         mensajes = [{"role": "system", "content": system_prompt}, *session.history.to_messages_list(), {"role": "user", "content": user_prompt}]
 
@@ -163,10 +249,20 @@ def generate_session_estimation(
         texto_respuesta = resultado_wrapper["estimation"]
 
         session.history.add_turn(user_prompt, texto_respuesta)
-        session.project_metadata = actualizar_metadata(session.project_metadata, user_prompt, texto_respuesta)
+        session.project_metadata_heuristica = actualizar_metadata_heuristica(
+            session.project_metadata_heuristica, user_prompt, texto_respuesta
+        )
+        session.project_metadata_llm = actualizar_metadata_llm_extractor(
+            session.project_metadata_llm, user_prompt, texto_respuesta
+        )
         session.updated_at = datetime.utcnow()
 
-        logger.info("session_metadata_updated", project_metadata=session.project_metadata.model_dump())
+        logger.info(
+            "session_metadata_updated",
+            fuente_activa=session.metadata_source,
+            heuristica=session.project_metadata_heuristica.model_dump(),
+            llm_extractor=session.project_metadata_llm.model_dump(),
+        )
 
         return {
             "text": texto_respuesta,

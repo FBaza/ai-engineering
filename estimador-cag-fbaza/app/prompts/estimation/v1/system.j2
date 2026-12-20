@@ -57,5 +57,11 @@ Tecnologías mencionadas: {{ project_metadata.mentioned_technologies | join(", "
 {% if project_metadata.agreed_scope %}
 Alcance acordado: {{ project_metadata.agreed_scope }}
 {% endif %}
+{% if project_metadata.additional_facts %}
+Otros hechos relevantes:
+{% for hecho in project_metadata.additional_facts %}
+- {{ hecho }}
+{% endfor %}
+{% endif %}
 </project_metadata>
 {% endif %}

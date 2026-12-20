@@ -223,21 +223,49 @@ capturan** por este camino — solo texto y tablas. Si en el futuro hace falta s
 real de contenido visual, valorar `Docling`/`MarkItDown` (usan modelos multimodales
 internamente), aceptando la dependencia de un servicio externo nuevo.
 
-### Decisión: heurística (regex + vocabulario), no LLM extractor, para actualizar `project_metadata`
+### Decisión: las DOS memorias (heurística y LLM extractor) en paralelo, siempre
 
-El enunciado ofrece dos caminos para actualizar la memoria tras cada turno. Se eligió
-la **heurística simple** (`actualizar_metadata()` en `app/sessions.py`): coste cero,
-sin latencia añadida. Verificado con una llamada real: el sistema detectó
-correctamente nombre de proyecto, tamaño de equipo y tecnologías mencionadas de una
-conversación real.
+El enunciado ofrece dos caminos para actualizar `project_metadata` tras cada turno:
+una heurística (regex + vocabulario, coste cero) o una segunda llamada al LLM (más
+robusta, con coste y latencia extra). En vez de elegir una, `Session`
+(`app/sessions.py`) mantiene **las dos a la vez** —
+`project_metadata_heuristica` y `project_metadata_llm` — actualizadas **en cada
+turno, sin excepción**, para poder compararlas en vivo (panel de Streamlit, las dos
+visibles siempre). `metadata_source` decide cuál de las dos alimenta de verdad el
+`<project_metadata>` que ve el LLM al generar la estimación (la otra sigue
+calculándose, solo que no influye — es la memoria "sombra"); se puede cambiar en
+cualquier turno sin perder lo acumulado por la otra vía, precisamente porque las dos
+están siempre activas. Implicación de coste: **la pestaña de conversación hace
+siempre 2 llamadas al LLM por turno** (la estimación + la extracción), con o sin
+intención de comparar — aviso visible en la UI.
 
-**Limitación conocida**: la heurística escanea el turno completo (lo que escribe el
-usuario **y** lo que responde el LLM), así que una tecnología que el modelo propone
-como *asunción* (p. ej. "asumiré que usáis Django") se registra igual que una
-confirmada explícitamente por el usuario — no distingue "mencionado" de "propuesto".
-Si esto resulta un problema en uso real, el LLM extractor (segunda llamada al LLM,
-más robusto pero con coste y latencia extra) es la alternativa documentada en la
-lección y queda como mejora en `BACKLOG.md` del proyecto de seguimiento.
+**`actualizar_metadata_heuristica()`** (regex + `TECNOLOGIAS_CONOCIDAS`, vocabulario
+cerrado): detecta nombre, equipo, alcance (`agreed_scope`, corregido — antes el campo
+existía en el schema y en los templates pero ninguna regla lo rellenaba nunca) y
+tecnologías **solo si están en la lista cerrada**. Nunca puede rellenar
+`additional_facts`: una heurística, por definición, no detecta una categoría de hecho
+que no se le ha programado de antemano.
+
+**`actualizar_metadata_llm_extractor()`** (`app/services/llm_service.py`, segunda
+llamada al LLM con `response_format={"type": "json_object"}`): entiende lenguaje, no
+solo patrones — detecta tecnologías fuera de la lista cerrada y rellena
+`additional_facts` con hechos que no encajan en ningún otro campo (presupuesto,
+restricciones, decisiones de alcance...). Verificado con una llamada real: con el
+mismo turno, la heurística no detectó "Svelte" (fuera de su lista) mientras el
+extractor sí, y además devolvió en `additional_facts` cosas como "equipo compuesto
+por 1 backend + 1 frontend" que ningún campo estructurado captura. **Fail-open**: si
+esta llamada falla o el JSON no es válido, se registra un aviso y se devuelve la
+memoria sin cambios — un fallo aquí nunca rompe el turno si la fuente activa es la
+heurística.
+
+**Hallazgo real de ingeniería, verificado con una llamada real, no de memoria**:
+`response_format={"type": "json_object"}` está documentado como soportado por
+`litellm`, y en la práctica, con Anthropic (`claude-haiku-4-5`), el modelo sigue
+envolviendo el JSON en un bloque de código Markdown (```` ```json ... ``` ````), que
+rompe el parseo si se asume el texto ya limpio. Se corrige con un paso defensivo
+(`_limpiar_json_markdown()`) que quita el envoltorio antes de validar contra el
+schema — no asumir que `response_format` garantiza JSON puro con todos los
+proveedores.
 
 ### Decisión: el flujo de sesión NO usa el cache de Redis
 
@@ -281,10 +309,19 @@ curl -X POST http://localhost:8000/api/v1/sessions/<session_id>/estimate \
   -F "transcript=Backend para gestionar pedidos." \
   -F "project_type=web_saas" -F "detail_level=detailed" -F "output_format=narrative" \
   -F "attachments=@especificacion.pdf;type=application/pdf"
+
+# Cambiar que memoria dirige la conversacion (la otra sigue actualizandose igual):
+curl -X POST http://localhost:8000/api/v1/sessions/<session_id>/estimate \
+  -F "transcript=Tambien usaremos Rust para el motor de calculo." \
+  -F "project_type=web_saas" -F "detail_level=summary" -F "output_format=narrative" \
+  -F "metadata_source=llm_extractor"
 ```
 
 Tests (`tests/test_sessions.py`, llamadas reales al LLM, sin mocks): una sesión que
-enlaza dos peticiones y verifica que `project_metadata` se actualiza; una petición
-con un PDF adjunto que verifica que su contenido influye en la respuesta del LLM; y
-un envío de más turnos que `MAX_CONVERSATION_TURNS` que verifica que el historial
-nunca supera la ventana configurada.
+enlaza dos peticiones y verifica que `project_metadata_heuristica` se actualiza; una
+petición con un PDF adjunto que verifica que su contenido influye en la respuesta del
+LLM; un envío de más turnos que `MAX_CONVERSATION_TURNS` que verifica que el
+historial nunca supera la ventana configurada; y un test que verifica el
+comportamiento de las dos memorias en paralelo (el extractor detecta tecnologías y
+hechos que la heurística no puede, y cambiar `metadata_source` a mitad de
+conversación no pierde lo acumulado por la otra vía).

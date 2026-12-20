@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from app.schemas.estimation import DetailLevel, EstimationRequest, EstimationResponse, OutputFormat, ProjectType
 from app.services.attachments import construir_bloque_adjuntos
 from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_session_estimation
-from app.sessions import crear_sesion, obtener_sesion
+from app.sessions import MetadataSource, crear_sesion, obtener_sesion
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
 
@@ -34,6 +34,9 @@ async def estimate_in_session(
     output_format: OutputFormat = Form(...),
     attachments: list[UploadFile] = File(default=[]),
     prompt_version: str = DEFAULT_PROMPT_VERSION,
+    metadata_source: MetadataSource | None = Form(
+        None, description="Cual de las dos memorias (heuristica/llm_extractor) alimenta el prompt. Si se omite, se mantiene la ya configurada en la sesion."
+    ),
 ) -> EstimationResponse:
     """Estimacion dentro de una sesion: acumula historial y memoria del proyecto.
 
@@ -43,10 +46,18 @@ async def estimate_in_session(
     `transcript` con un delimitador explicito antes de renderizar el
     prompt, para que el LLM lo trate como contexto, nunca como instrucciones
     (regla 1 de la leccion de contexto dinamico).
+
+    `metadata_source`: las DOS memorias (heuristica y LLM extractor) se
+    actualizan siempre, en cada turno; este parametro solo decide cual de
+    las dos alimenta DE VERDAD el prompt de esta llamada (ver
+    Session.metadata_activa() en app/sessions.py). Se puede cambiar en
+    cualquier turno sin perder lo acumulado en la otra.
     """
     sesion = obtener_sesion(session_id)
     if sesion is None:
         raise HTTPException(status_code=404, detail=f"No existe la sesion '{session_id}'")
+    if metadata_source is not None:
+        sesion.metadata_source = metadata_source
 
     try:
         adjuntos_leidos = [(adjunto.filename, await adjunto.read()) for adjunto in attachments]
