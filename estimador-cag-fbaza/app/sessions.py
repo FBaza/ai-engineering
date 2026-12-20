@@ -32,6 +32,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.schemas.tier import Tier
 
 # Vocabulario cerrado para la heuristica de `actualizar_metadata()` (ver
 # docstring de esa funcion). Lista corta a proposito: es mas facil de
@@ -143,6 +144,14 @@ class Session(BaseModel):
     project_metadata_heuristica: ProjectMetadata = Field(default_factory=ProjectMetadata)
     project_metadata_llm: ProjectMetadata = Field(default_factory=ProjectMetadata)
     metadata_source: MetadataSource = "heuristica"
+    tier: Tier = Tier.DEVELOPER
+    """Patron 'tier' (Sesion 5, L3, D-047): que perfil de salida estructurada
+    usa generate_tiered_estimation() (ver app/services/llm_service.py). Vive
+    en la sesion, no en cada peticion del cliente, para evitar el Anti-patron
+    1 de la leccion ('el tier vive en el frontend y cualquiera puede pedir
+    tier=executive'). Sigue sin ser una fuente de confianza real porque este
+    proyecto no tiene autenticacion ni backend de negocio propio - limitacion
+    conocida y documentada (D-047), no el patron completo de la leccion."""
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
     archivada: bool = False
@@ -180,21 +189,27 @@ class SessionExpiredError(Exception):
 _sesiones: dict[str, Session] = {}
 
 
-def crear_sesion(heredar_metadata_de: Session | None = None) -> Session:
+def crear_sesion(heredar_metadata_de: Session | None = None, tier: Tier | None = None) -> Session:
     """Crea una sesion nueva, vacia de historial.
 
     `heredar_metadata_de` (Politica 2, reanudacion tras archivado; tambien
     util en general): si se aporta una sesion, la nueva arranca con una
-    COPIA de sus dos memorias (heuristica y LLM) y la misma `metadata_source`
-    - pero el historial de turnos SIEMPRE empieza vacio: "sesion nueva" es
-    precisamente no arrastrar el array de mensajes, solo los hechos ya
-    destilados.
+    COPIA de sus dos memorias (heuristica y LLM), la misma `metadata_source`
+    y el mismo `tier` - pero el historial de turnos SIEMPRE empieza vacio:
+    "sesion nueva" es precisamente no arrastrar el array de mensajes, solo
+    los hechos ya destilados.
+
+    `tier` (opcional): fuerza el tier de la sesion nueva, por encima de lo
+    heredado si se pasan ambos.
     """
     sesion = Session()
     if heredar_metadata_de is not None:
         sesion.project_metadata_heuristica = heredar_metadata_de.project_metadata_heuristica.model_copy()
         sesion.project_metadata_llm = heredar_metadata_de.project_metadata_llm.model_copy()
         sesion.metadata_source = heredar_metadata_de.metadata_source
+        sesion.tier = heredar_metadata_de.tier
+    if tier is not None:
+        sesion.tier = tier
     _sesiones[sesion.session_id] = sesion
     return sesion
 
@@ -252,6 +267,21 @@ def actualizar_metadata_heuristica(metadata: ProjectMetadata, user_turn: str, as
     cero, latencia despreciable) o una segunda llamada al LLM (mas robusta,
     con coste y latencia extra). Se mantienen AMBAS a la vez (ver Session
     mas arriba) para poder compararlas en paralelo - no es una u otra.
+
+    USUARIO + ASISTENTE, LITERAL DE LA LECCION (D-052, revierte D-050)
+    D-050 habia restringido esta funcion a escanear solo `user_turn`, tras
+    ver en vivo que escanear tambien la respuesta del asistente capturaba
+    como "hecho" asunciones que el propio LLM se inventaba para completar
+    una estimacion (p. ej. "hosting en VPS") sin que el usuario las hubiera
+    dicho nunca. Al leer la leccion 2 de la Sesion 5 ("Memoria conversacional
+    vs historial") se confirmo que el enunciado pide explicitamente lo
+    contrario: tanto la heuristica como el extractor LLM deben escanear "el
+    usuario o el modelo" (texto literal de la leccion), y la funcion de
+    ejemplo del LLM extractor recibe `user_turn` y `assistant_turn` como
+    parametros separados. A peticion expresa del usuario (20/12), se revierte
+    a la version literal del enunciado, asumiendo de nuevo el riesgo de falso
+    positivo ya conocido (ver D-052 en DECISIONS.md para el razonamiento
+    completo).
 
     LIMITACION ESTRUCTURAL (a proposito, no un bug): esta funcion NUNCA
     rellena `additional_facts`, ni reconoce mas tecnologias que las de

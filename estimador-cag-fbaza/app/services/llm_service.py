@@ -12,7 +12,7 @@ del negocio: renderizar el prompt (arriba) y el cache (abajo, delante del
 wrapper).
 """
 
-import re
+import json
 import uuid
 from collections.abc import Generator
 from datetime import datetime
@@ -21,11 +21,16 @@ import structlog
 
 from app.config import Settings, get_settings
 from app.logging_config import get_logger
-from app.prompts.loader import render_estimation_prompt
+from app.prompts.loader import render_estimation_prompt, render_tier_prompt
+from app.schemas.actor_critic_boss import ActorCriticBossTrace
 from app.schemas.estimation import EstimationRequest
+from app.schemas.structured_output import OUTPUT_FORMAT_SCHEMAS, instruccion_schema_json
+from app.schemas.tier import TIER_CONFIG, TieredEstimationRequest
 from app.services import llm_wrapper
 from app.services.cache_service import CacheService
+from app.services.json_utils import extraer_primer_json
 from app.services.llm_wrapper import LLMServiceError  # re-exportado: quien ya importaba esto desde aqui sigue funcionando
+from app.services.structured_generation import generar_json_validado
 from app.sessions import ProjectMetadata, Session, SessionExpiredError, actualizar_metadata_heuristica
 
 __all__ = [
@@ -33,6 +38,7 @@ __all__ = [
     "generate_estimation",
     "generate_estimation_streaming",
     "generate_session_estimation",
+    "generate_tiered_estimation",
     "actualizar_metadata_llm_extractor",
 ]
 
@@ -133,13 +139,13 @@ def generate_estimation(
         return resultado
 
 
-_EXTRACTION_PROMPT = """Recibes el estado actual de la memoria de una conversacion de estimacion de software (ProjectMetadata) y el ultimo turno (usuario + asistente). Tu tarea: producir un ProjectMetadata actualizado que incorpore los hechos nuevos revelados en el turno.
+_EXTRACTION_PROMPT = """Recibes el estado actual de la memoria de una conversacion de estimacion de software (ProjectMetadata) y el ULTIMO TURNO (usuario + asistente). Tu tarea: producir un ProjectMetadata actualizado que incorpore los hechos nuevos revelados en ese turno.
 
 Reglas:
 - Solo actualiza un campo cuando el turno aporte evidencia clara.
 - Conserva los valores existentes salvo que el usuario los revise explicitamente.
 - additional_facts: hechos relevantes sobre el proyecto que NO encajen en los otros campos (presupuesto, restricciones, decisiones de alcance, plazos, integraciones obligatorias...). Anade solo hechos nuevos, sin repetir lo que ya dicen los otros campos.
-- mentioned_technologies: anade tecnologias nuevas sin duplicar, Y ELIMINA cualquier tecnologia que el usuario descarte o abandone explicitamente en este turno (ej. "ya no usamos X", "dejamos X por Y", "descartamos X").
+- mentioned_technologies: anade tecnologias nuevas mencionadas, sin duplicar, Y ELIMINA cualquier tecnologia que se descarte o abandone explicitamente en este turno (ej. "ya no usamos X", "dejamos X por Y", "descartamos X").
 - Si no hay ningun hecho nuevo relevante, devuelve los mismos valores que la memoria actual.
 
 Memoria actual (JSON):
@@ -156,24 +162,6 @@ Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto (sin texto adicio
 # JSON pequeno: 500 tokens es de sobra para un ProjectMetadata completo.
 _EXTRACTION_MAX_TOKENS = 500
 
-_PATRON_BLOQUE_CODIGO = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)
-
-
-def _limpiar_json_markdown(texto: str) -> str:
-    """Quita el envoltorio ```json ... ``` que algunos proveedores anaden pese a `response_format`.
-
-    HALLAZGO REAL (verificado con una llamada real a Anthropic, no de memoria)
-    `response_format={"type": "json_object"}` esta documentado como soportado
-    por litellm para forzar JSON, y funciona asi en OpenAI (Structured
-    Outputs). Con Anthropic via litellm, en la practica el modelo (aqui
-    `claude-haiku-4-5`) sigue devolviendo el JSON envuelto en un bloque de
-    codigo Markdown (```json ... ```), lo que rompe
-    `ProjectMetadata.model_validate_json()` con un error de parseo. Se quita
-    el envoltorio aqui, de forma defensiva, en vez de asumir que
-    `response_format` ya deja el texto limpio.
-    """
-    return _PATRON_BLOQUE_CODIGO.sub("", texto.strip()).strip()
-
 
 def actualizar_metadata_llm_extractor(metadata: ProjectMetadata, user_turn: str, assistant_turn: str) -> ProjectMetadata:
     """Segunda llamada al LLM que devuelve el ProjectMetadata actualizado (ver app/sessions.py).
@@ -184,6 +172,16 @@ def actualizar_metadata_llm_extractor(metadata: ProjectMetadata, user_turn: str,
     y es la UNICA via que puede poblar `additional_facts` (hechos que no
     encajan en los otros campos) - una heuristica no puede detectar una
     categoria de hecho que no se le ha programado de antemano.
+
+    USUARIO + ASISTENTE, LITERAL DE LA LECCION (D-052, revierte D-050): D-050
+    habia restringido esta funcion a solo `user_turn`, tras ver que el
+    extractor capturaba como "hecho" asunciones que el asistente se inventa
+    para completar una estimacion (p. ej. "hosting en VPS") sin que el
+    usuario las hubiera dicho nunca. La leccion 2 de la Sesion 5 pide
+    explicitamente pasar ambos turnos al extractor (su propia funcion de
+    ejemplo recibe `user_turn` y `assistant_turn` por separado). A peticion
+    expresa del usuario (20/12) se revierte a la version literal del
+    enunciado, ver el razonamiento completo en D-052 (DECISIONS.md).
 
     FAIL-OPEN: si esta llamada falla (proveedor caido, JSON invalido...), se
     registra un aviso y se devuelve la metadata SIN CAMBIOS, nunca se
@@ -200,15 +198,64 @@ def actualizar_metadata_llm_extractor(metadata: ProjectMetadata, user_turn: str,
             max_tokens=_EXTRACTION_MAX_TOKENS,
             response_format={"type": "json_object"},
         )
-        texto_json = _limpiar_json_markdown(resultado["estimation"])
+        texto_json = extraer_primer_json(resultado["estimation"])
         return ProjectMetadata.model_validate_json(texto_json)
     except (LLMServiceError, ValueError) as exc:
         logger.warning("metadata_llm_extractor_failed", error=str(exc))
         return metadata
 
 
+def _generar_turno_conversacional(
+    session: Session, system_prompt: str, user_prompt: str, schema_cls: type | None, apply_actor_critic_boss: bool
+) -> tuple[str, dict, ActorCriticBossTrace | None]:
+    """Paso compartido por generate_session_estimation() y generate_tiered_estimation():
+    arma los mensajes (system + historial + turno nuevo), produce el candidato (con o sin
+    schema, con o sin Actor-Critic-Boss) y actualiza historial + las dos memorias de la
+    sesion. Devuelve `(texto_final, metadatos, traza_acb_o_None)`.
+
+    `schema_cls` (opcional): si se aporta, el candidato se genera y valida como JSON
+    (con reintento ante fallo de validacion, ver app/services/structured_generation.py);
+    si es `None`, el candidato es texto libre, exactamente como antes de D-049.
+    """
+    mensajes = [{"role": "system", "content": system_prompt}, *session.history.to_messages_list(), {"role": "user", "content": user_prompt}]
+
+    if apply_actor_critic_boss:
+        # Import diferido: evita que llm_service y actor_critic_boss se
+        # importen mutuamente al cargar el modulo (ver DECISIONS.md D-048).
+        from app.services.actor_critic_boss import run_actor_critic_boss
+
+        texto_final, metadatos, acb_trace = run_actor_critic_boss(
+            mensajes, max_tokens=MAX_TOKENS, user_prompt=user_prompt, schema_cls=schema_cls
+        )
+    elif schema_cls is not None:
+        instancia, metadatos = generar_json_validado(mensajes, MAX_TOKENS, schema_cls)
+        texto_final = instancia.model_dump_json()
+        acb_trace = None
+    else:
+        resultado_wrapper = llm_wrapper.generar_respuesta_chat(mensajes, max_tokens=MAX_TOKENS)
+        texto_final = resultado_wrapper["estimation"]
+        metadatos = resultado_wrapper
+        acb_trace = None
+
+    session.history.add_turn(user_prompt, texto_final)
+    # D-052 (revierte D-050): usuario + asistente, literal de la leccion - ver
+    # el razonamiento en actualizar_metadata_heuristica() (app/sessions.py) y
+    # actualizar_metadata_llm_extractor() (arriba en este archivo).
+    session.project_metadata_heuristica = actualizar_metadata_heuristica(
+        session.project_metadata_heuristica, user_prompt, texto_final
+    )
+    session.project_metadata_llm = actualizar_metadata_llm_extractor(session.project_metadata_llm, user_prompt, texto_final)
+    session.updated_at = datetime.utcnow()
+
+    return texto_final, metadatos, acb_trace
+
+
 def generate_session_estimation(
-    session: Session, request: EstimationRequest, prompt_version: str = DEFAULT_PROMPT_VERSION
+    session: Session,
+    request: EstimationRequest,
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
+    validar_formato: bool = False,
+    apply_actor_critic_boss: bool = False,
 ) -> dict:
     """Estimacion DENTRO de una sesion conversacional (Sesion 5): con memoria e historial.
 
@@ -220,10 +267,7 @@ def generate_session_estimation(
        los hechos ya establecidos del proyecto en curso viajan en CADA
        turno, sobrevivan o no en la ventana deslizante del historial.
     2. Los mensajes que se mandan al LLM son system + historial (ventana
-       deslizante, `session.history.to_messages_list()`) + el turno nuevo,
-       via `llm_wrapper.generar_respuesta_chat()` (no
-       `generar_estimacion_completa()`, pensada solo para peticiones
-       aisladas de dos mensajes).
+       deslizante, `session.history.to_messages_list()`) + el turno nuevo.
     3. NO pasa por el cache de Redis (cache_service.py): el cache cachea por
        hash de system+user, y aqui el mismo texto de usuario puede repetirse
        en conversaciones distintas con historiales distintos - devolver una
@@ -232,16 +276,22 @@ def generate_session_estimation(
        (generate_estimation()).
     4. Tras la respuesta, actualiza el historial Y **las dos** memorias de
        la sesion (heuristica y LLM extractor), siempre las dos sin importar
-       cual este activa - ver el docstring de `Session` en app/sessions.py
-       sobre por que se mantienen ambas vivas en paralelo. Esto implica DOS
-       llamadas al LLM por turno (la estimacion + la extraccion), no una.
-       Mutacion in-place: `session` es el mismo objeto guardado en el
-       diccionario en memoria de app/sessions.py.
+       cual este activa.
     5. Se niega a continuar una sesion `archivada` (Politica 2 de "cuando
-       olvidar", ver app/sessions.py): lanza SessionExpiredError en vez de
-       seguir conversando en silencio con contexto potencialmente obsoleto.
-       Quien llama debe ofrecer crear una sesion nueva (con o sin herencia
-       de memoria, ver crear_sesion()).
+       olvidar", ver app/sessions.py): lanza SessionExpiredError.
+
+    `validar_formato` (D-049, revive D-041/D-042 - base, sin el pulido
+    "wow"): si es True, la respuesta se fuerza y valida contra el schema de
+    `app/schemas/structured_output.py` correspondiente a `request.output_format`
+    (con reintento ante fallo de validacion), en vez de confiar en que el LLM
+    siga la instruccion del prompt por las buenas. Si es False (por defecto),
+    el comportamiento es IDENTICO al de antes de D-049: texto libre, sin
+    validar.
+
+    `apply_actor_critic_boss` (opt-in, D-048/D-049 - NUNCA por defecto):
+    independiente de `validar_formato` - funciona con o sin schema (ver
+    app/services/actor_critic_boss.py). Antes de D-049 solo estaba
+    disponible para el flujo de tier; ahora tambien aplica a texto libre.
     """
     if session.archivada:
         raise SessionExpiredError(session.session_id)
@@ -251,19 +301,22 @@ def generate_session_estimation(
         system_prompt, user_prompt = render_estimation_prompt(
             request, version=prompt_version, project_metadata=session.metadata_activa()
         )
-        mensajes = [{"role": "system", "content": system_prompt}, *session.history.to_messages_list(), {"role": "user", "content": user_prompt}]
 
-        resultado_wrapper = llm_wrapper.generar_respuesta_chat(mensajes, max_tokens=MAX_TOKENS)
-        texto_respuesta = resultado_wrapper["estimation"]
+        schema_cls = None
+        if validar_formato:
+            schema_cls = OUTPUT_FORMAT_SCHEMAS[request.output_format]
+            system_prompt += instruccion_schema_json(request.output_format)
 
-        session.history.add_turn(user_prompt, texto_respuesta)
-        session.project_metadata_heuristica = actualizar_metadata_heuristica(
-            session.project_metadata_heuristica, user_prompt, texto_respuesta
+        texto_final, metadatos, acb_trace = _generar_turno_conversacional(
+            session, system_prompt, user_prompt, schema_cls, apply_actor_critic_boss
         )
-        session.project_metadata_llm = actualizar_metadata_llm_extractor(
-            session.project_metadata_llm, user_prompt, texto_respuesta
-        )
-        session.updated_at = datetime.utcnow()
+
+        structured_output = None
+        if schema_cls is not None:
+            structured_output = schema_cls.model_validate_json(texto_final).model_dump()
+            texto_mostrado = json.dumps(structured_output, indent=2, ensure_ascii=False)
+        else:
+            texto_mostrado = texto_final
 
         logger.info(
             "session_metadata_updated",
@@ -273,17 +326,78 @@ def generate_session_estimation(
         )
 
         return {
-            "text": texto_respuesta,
+            "text": texto_mostrado,
+            "structured_output": structured_output,
             "prompt_version": prompt_version,
-            "model": resultado_wrapper["model"],
-            "provider": resultado_wrapper["provider"],
-            "tokens_in": resultado_wrapper["tokens_in"],
-            "tokens_out": resultado_wrapper["tokens_out"],
-            "cost_usd": resultado_wrapper["cost_usd"],
-            "latency_ms": resultado_wrapper["latency_ms"],
-            "fallback_used": resultado_wrapper["fallback_used"],
+            "model": metadatos["model"],
+            "provider": metadatos["provider"],
+            "tokens_in": metadatos["tokens_in"],
+            "tokens_out": metadatos["tokens_out"],
+            "cost_usd": metadatos["cost_usd"],
+            "latency_ms": metadatos["latency_ms"],
+            "fallback_used": metadatos["fallback_used"],
             "cache_hit": False,
             "request_id": request_id,
+            "actor_critic_boss": acb_trace,
+        }
+
+
+def generate_tiered_estimation(
+    session: Session, request: TieredEstimationRequest, apply_actor_critic_boss: bool = False
+) -> dict:
+    """Estimacion con salida estructurada segun el tier de la sesion (Sesion 5, L3, D-047).
+
+    Diferencias frente a generate_session_estimation():
+    1. El system prompt es el especifico del tier de la sesion
+       (`render_tier_prompt()`, ver app/prompts/loader.py), no el generico de
+       `estimation/v1-v2`. El user prompt SI se reutiliza de v1 (misma
+       descripcion + reference_projects), via el loader de dos carpetas.
+    2. La respuesta SIEMPRE se fuerza y valida contra el schema del tier
+       (TIER_CONFIG) - el tier no tiene modo "sin validar": elegir un tier
+       ES elegir que se valide contra ese schema (con reintento ante fallo,
+       D-049).
+    3. `apply_actor_critic_boss` (opt-in - NUNCA por defecto: triplica las
+       llamadas al LLM): delega en
+       app.services.actor_critic_boss.run_actor_critic_boss().
+    4. Igual que generate_session_estimation(): actualiza historial y las DOS
+       memorias de la sesion, y se niega a continuar una sesion archivada.
+    """
+    if session.archivada:
+        raise SessionExpiredError(session.session_id)
+
+    tier = session.tier.value
+    schema_cls = TIER_CONFIG[tier]["schema"]
+
+    request_id = uuid.uuid4().hex[:8]
+    with structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id, tier=tier):
+        system_prompt, user_prompt = render_tier_prompt(tier, request, project_metadata=session.metadata_activa())
+
+        texto_final, metadatos, acb_trace = _generar_turno_conversacional(
+            session, system_prompt, user_prompt, schema_cls, apply_actor_critic_boss
+        )
+        structured_output = schema_cls.model_validate_json(texto_final).model_dump()
+
+        logger.info(
+            "tiered_estimation_completed",
+            tier=tier,
+            actor_critic_boss=apply_actor_critic_boss,
+            accepted_by=acb_trace.accepted_by if acb_trace else "single_call_validado",
+        )
+
+        return {
+            "tier": tier,
+            "structured_output": structured_output,
+            "request_id": request_id,
+            "prompt_version": f"tier/{tier}",
+            "model": metadatos["model"],
+            "provider": metadatos["provider"],
+            "tokens_in": metadatos["tokens_in"],
+            "tokens_out": metadatos["tokens_out"],
+            "cost_usd": metadatos["cost_usd"],
+            "latency_ms": metadatos["latency_ms"],
+            "fallback_used": metadatos["fallback_used"],
+            "cache_hit": False,
+            "actor_critic_boss": acb_trace,
         }
 
 

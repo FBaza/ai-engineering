@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     # acceder a la sesion (ver obtener_sesion() en app/sessions.py).
     SESSION_TTL_HOURS: int = 24
 
+    # Patron Actor-Critic-Boss (Sesion 5, L5): maximo de iteraciones
+    # Actor<->Critic/Boss antes de aceptar la mejor version disponible (ver
+    # Anti-patron 3 de la leccion: "iteraciones sin limite"). 2-3 es el
+    # rango que recomienda la leccion.
+    ACTOR_CRITIC_MAX_ITERATIONS: int = 2
+
     @model_validator(mode="after")
     def validar_clave_del_proveedor(self) -> "Settings":
         """Exige la clave del proveedor seleccionado (fail fast al arrancar, no en la primera peticion)."""

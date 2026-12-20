@@ -26,6 +26,8 @@ from app.sessions import ProjectMetadata
 logger = get_logger(componente="prompt_loader")
 
 _PROMPTS_DIR = Path(__file__).parent / "estimation"
+_TIER_PROMPTS_DIR = Path(__file__).parent / "tier"
+_TIER_SHARED_DIR = _PROMPTS_DIR / "v1"  # reutiliza examples.j2 y user.j2 de v1 (ver _entorno_tier())
 
 
 @lru_cache
@@ -82,5 +84,50 @@ def render_estimation_prompt(
     # entero al log en cada llamada.
     huella = hashlib.sha256((system + "\n" + user).encode()).hexdigest()[:12]
     logger.info("prompt_rendered", prompt_version=version, content_hash=huella)
+
+    return system, user
+
+
+@lru_cache
+def _entorno_tier() -> Environment:
+    """Entorno Jinja2 de los prompts por tier (Sesion 5, L3, D-047).
+
+    Busca plantillas en DOS carpetas, en este orden: `tier/` primero,
+    `estimation/v1/` despues (`FileSystemLoader` acepta una lista de rutas).
+    Esto permite que los templates de tier reutilicen `examples.j2` y
+    `user.j2` de v1 sin duplicarlos - la propia leccion destaca la
+    disciplina de parciales compartidos via `include` como la primera cosa
+    que se rompe cuando un equipo se apresura.
+    """
+    return Environment(
+        loader=FileSystemLoader([str(_TIER_PROMPTS_DIR), str(_TIER_SHARED_DIR)]),
+        trim_blocks=True,
+        lstrip_blocks=True,
+        undefined=StrictUndefined,
+    )
+
+
+def render_tier_prompt(tier: str, request, project_metadata: ProjectMetadata | None = None) -> tuple[str, str]:
+    """Renderiza el system (especifico del tier) y el user (reusa v1/user.j2) de una peticion tiered.
+
+    `tier`: "developer" | "pm" | "executive" (ver app/schemas/tier.py,
+    TIER_CONFIG). `request` es un TieredEstimationRequest (mismos nombres de
+    atributo que EstimationRequest - description, project_type,
+    reference_projects - que es todo lo que necesita v1/user.j2; se tipa de
+    forma laxa aqui para no crear un import circular con app.schemas.tier).
+    """
+    from app.schemas.tier import TIER_CONFIG  # import diferido: evita ciclo con app.schemas.tier
+
+    config = TIER_CONFIG.get(tier)
+    if config is None:
+        raise ValueError(f"Tier desconocido: '{tier}'")
+
+    entorno = _entorno_tier()
+    contexto = {"request": request, "project_metadata": project_metadata}
+    system = entorno.get_template(config["template"]).render(**contexto)
+    user = entorno.get_template("user.j2").render(**contexto)
+
+    huella = hashlib.sha256((system + "\n" + user).encode()).hexdigest()[:12]
+    logger.info("tier_prompt_rendered", tier=tier, content_hash=huella)
 
     return system, user

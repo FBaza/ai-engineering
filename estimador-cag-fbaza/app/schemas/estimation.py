@@ -2,6 +2,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from app.schemas.actor_critic_boss import ActorCriticBossTrace
+
 
 class ProjectType(str, Enum):
     """Tipo de proyecto a estimar. Afecta al tono y a los ejemplos few-shot del prompt."""
@@ -70,7 +72,10 @@ class EstimationResponse(BaseModel):
     los pide el enunciado, pero quitarlos seria un paso atras sin motivo.
     """
 
-    text: str = Field(..., description="Estimacion generada, en el formato que pidio output_format")
+    text: str = Field(..., description="Estimacion generada. Si validar_formato=True, es el JSON de structured_output formateado legible")
+    structured_output: dict | None = Field(
+        None, description="Presente solo si se pidio validar_formato=True (D-049): la salida validada contra el schema de output_format"
+    )
     request_id: str = Field(
         ..., description="Id corto que une, en los logs, el render del prompt, el cache y la llamada al LLM de esta misma peticion"
     )
@@ -83,3 +88,6 @@ class EstimationResponse(BaseModel):
     latency_ms: float | None = Field(None, description="Tiempo que tardo la llamada, en milisegundos")
     cache_hit: bool = Field(False, description="Si la respuesta vino del cache, sin llamar al LLM")
     fallback_used: bool = Field(False, description="Si se tuvo que usar el proveedor de respaldo")
+    actor_critic_boss: ActorCriticBossTrace | None = Field(
+        None, description="Presente solo si se pidio apply_actor_critic_boss=True (D-049)"
+    )

@@ -22,9 +22,7 @@ def test_heuristica_puede_olvidar_una_tecnologia_descartada_explicitamente() -> 
     """Politica 1 ('revision explicita'): antes la heuristica solo acumulaba, nunca olvidaba."""
     metadata = ProjectMetadata(mentioned_technologies=["rails"])
 
-    actualizada = actualizar_metadata_heuristica(
-        metadata, "Ya no usamos Rails, nos pasamos a Node.", "Entendido, actualizo la estimación."
-    )
+    actualizada = actualizar_metadata_heuristica(metadata, "Ya no usamos Rails, nos pasamos a Node.", "")
 
     assert "rails" not in actualizada.mentioned_technologies
     assert "node" in actualizada.mentioned_technologies
@@ -34,7 +32,7 @@ def test_heuristica_no_olvida_tecnologias_sin_rechazo_explicito() -> None:
     """El caso normal (solo añadir) no debe verse afectado por el arreglo."""
     metadata = ProjectMetadata(mentioned_technologies=["rails"])
 
-    actualizada = actualizar_metadata_heuristica(metadata, "También usamos Node para un microservicio.", "Entendido.")
+    actualizada = actualizar_metadata_heuristica(metadata, "También usamos Node para un microservicio.", "")
 
     assert "rails" in actualizada.mentioned_technologies
     assert "node" in actualizada.mentioned_technologies

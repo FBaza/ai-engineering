@@ -43,12 +43,14 @@ from app.config import get_settings
 from app.logging_config import configure_logging
 from app.prompts.loader import render_estimation_prompt
 from app.schemas.estimation import DetailLevel, EstimationRequest, OutputFormat, ProjectType, ReferenceProject
+from app.schemas.tier import Tier, TieredEstimationRequest
 from app.services.attachments import construir_bloque_adjuntos
 from app.services.llm_service import (
     DEFAULT_PROMPT_VERSION,
     LLMServiceError,
     generate_estimation_streaming,
     generate_session_estimation,
+    generate_tiered_estimation,
 )
 from app.sessions import SessionExpiredError, crear_sesion, obtener_sesion
 
@@ -93,7 +95,14 @@ OUTPUT_FORMAT_LABELS = {
 # del script y la siguiente (Streamlit vuelve a ejecutar todo el archivo
 # en cada interaccion del usuario).
 if "ultimo_resultado" not in st.session_state:
-    st.session_state.ultimo_resultado = None  # dict de EstimationResponse de la ultima llamada
+    st.session_state.ultimo_resultado = None  # dict de EstimationResponse de la ultima llamada DE ESTA PESTAÑA (redisplay propio)
+
+if "ultima_llamada_global" not in st.session_state:
+    # Para el panel lateral: la ultima llamada de CUALQUIERA de las dos
+    # pestañas (a diferencia de `ultimo_resultado`, que "Peticion unica"
+    # usa solo para su propio redisplay y no debe mezclarse con el de la
+    # conversacion). Lleva ademas "_origen" para saber de que pestaña vino.
+    st.session_state.ultima_llamada_global = None
 
 if "ultimo_prompt" not in st.session_state:
     st.session_state.ultimo_prompt = None  # {"system": ..., "user": ..., "version": ...}
@@ -133,6 +142,17 @@ if "historial_conversacion" not in st.session_state:
 if "ultimo_resultado_conversacion" not in st.session_state:
     st.session_state.ultimo_resultado_conversacion = None
 
+if "conv_ultimo_project_type" not in st.session_state:
+    # D-050: el formulario de conversacion usa `clear_on_submit=True` para
+    # limpiar el cuadro de texto en cada turno, pero eso TAMBIEN reseteaba
+    # los desplegables (Tipo de proyecto/Nivel de detalle/Formato de salida)
+    # a su primera opcion - no tiene sentido que cambien solos turno a turno
+    # de la MISMA conversacion. Se guarda aqui el ultimo valor elegido y se
+    # usa como `index=` del desplegable, que si sobrevive al clear_on_submit.
+    st.session_state.conv_ultimo_project_type = ProjectType.WEB_SAAS
+    st.session_state.conv_ultimo_detail_level = DetailLevel.MEDIUM
+    st.session_state.conv_ultimo_output_format = OutputFormat.PHASES_TABLE
+
 if "sesion_expirada" not in st.session_state:
     # Politica 2 ("cuando olvidar", ver app/sessions.py): True cuando la
     # ultima llamada detecto que la sesion activa lleva mas de
@@ -143,7 +163,10 @@ if "sesion_expirada" not in st.session_state:
 # --- Panel lateral (Nivel 3): contexto y metricas de la pestaña "Petición única" ---
 with st.sidebar:
     st.header("🔍 Contexto y métricas")
-    st.caption("Refleja la pestaña **Petición única**. La conversación con memoria tiene su propio panel.")
+    st.caption(
+        "Las métricas de abajo reflejan la **última llamada, en cualquiera de las dos pestañas**. "
+        "El prompt renderizado es específico de **Petición única** (la conversación no guarda ese texto aparte)."
+    )
 
     settings = get_settings()
 
@@ -179,7 +202,7 @@ with st.sidebar:
             help="Qué carpeta de app/prompts/estimation/ usar para renderizar el prompt.",
         )
 
-    with st.expander("Prompt renderizado (última llamada)"):
+    with st.expander("Prompt renderizado (última llamada de Petición única)"):
         if st.session_state.ultimo_prompt is None:
             st.caption("Todavía no se ha generado ninguna estimación.")
         else:
@@ -188,10 +211,11 @@ with st.sidebar:
             st.text_area("user", value=st.session_state.ultimo_prompt["user"], height=120, disabled=True)
 
     st.subheader("📊 Última llamada")
-    ultima = st.session_state.ultimo_resultado
+    ultima = st.session_state.ultima_llamada_global
     if ultima is None:
         st.info("Todavía no se ha hecho ninguna llamada. Rellena el formulario para empezar.")
     else:
+        st.caption(f"Origen: **{ultima.get('_origen', 'Petición única')}**")
         st.caption(f"ID de petición (hilo de correlación en logs): `{ultima.get('request_id', '—')}`")
         columna_1, columna_2 = st.columns(2)
         with columna_1:
@@ -220,7 +244,17 @@ with st.sidebar:
 
 
 # --- Pestañas: petición única (Sesión 4) vs conversación con memoria (Sesión 5) ---
+# Tier (L3) y Actor-Critic-Boss (L5) viven DENTRO de "Conversación con memoria" (D-049):
+# no son un modo de sesión distinto, son dos ejes mas sobre la MISMA conversación
+# (memoria + historial) — tener una pestaña aparte las aislaba del hilo de chat,
+# ver conversación previa a D-049 para el porqué.
 tab_unica, tab_conversacion = st.tabs(["📝 Petición única", "💬 Conversación con memoria"])
+
+TIER_LABELS = {
+    Tier.DEVELOPER: "👩‍💻 Developer — desglose técnico por componente",
+    Tier.PM: "🗂️ PM — fases, hitos y equipo",
+    Tier.EXECUTIVE: "📊 Executive — cifras agregadas y recomendación",
+}
 
 with tab_unica:
     # --- Control fuera del formulario (Nivel 2, bonus: proyectos de referencia) ---
@@ -314,6 +348,7 @@ with tab_unica:
 
             if metadatos:
                 st.session_state.ultimo_resultado = metadatos
+                st.session_state.ultima_llamada_global = {**metadatos, "_origen": "📝 Petición única"}
                 # Para que el panel lateral (dibujado antes de tener estas
                 # metricas) se actualice ya, sin esperar a la siguiente
                 # interaccion.
@@ -323,14 +358,151 @@ with tab_unica:
         st.markdown(st.session_state.ultimo_resultado["text"])
 
 
+MODO_RESPUESTA_LABELS = {
+    "libre": "Texto libre",
+    "validado": "Estructurado y validado (según el formato elegido)",
+    "tier": "Por tier (perfil de usuario)",
+}
+TIER_LABELS = {
+    Tier.DEVELOPER: "👩‍💻 Developer — desglose técnico por componente",
+    Tier.PM: "🗂️ PM — fases, hitos y equipo",
+    Tier.EXECUTIVE: "📊 Executive — cifras agregadas y recomendación",
+}
+ACB_ACCEPTED_BY_LABELS = {
+    "critic_clean": "✅ Aceptado sin problemas por el Critic en la primera pasada.",
+    "boss_accept": "✅ Aceptado por el Boss tras revisión.",
+    "boss_synthesize": "🛠️ Corregido por el Boss (versión completa reescrita, sin reiterar con el Actor).",
+    "max_iterations_reached": "⏱️ Presupuesto de iteraciones agotado: se acepta la mejor versión disponible.",
+}
+
+
+def _pintar_traza_acb(traza) -> None:
+    st.caption(
+        f"**Actor-Critic-Boss**: {traza.iterations_used} iteración(es). "
+        f"{ACB_ACCEPTED_BY_LABELS.get(traza.accepted_by, traza.accepted_by)}"
+    )
+    with st.expander("Traza de la revisión (Critic/Boss por iteración)"):
+        for paso in traza.trace:
+            st.markdown(f"**Iteración {paso.iteration}** — decisión del Boss: `{paso.boss_action}`")
+            if paso.critic_issues:
+                for issue in paso.critic_issues:
+                    st.markdown(f"- {issue}")
+            else:
+                st.caption("Sin problemas detectados por el Critic.")
+
+
+# --- Renderizado legible de Tier/Estructurado (D-050, BACKLOG) -----------
+# Hasta ahora se pintaba como st.json() crudo. Una funcion por schema
+# (tabla para listas de componentes/fases/partidas, vinetas para
+# riesgos/asunciones/bloqueantes, metricas para los totales/rangos); el
+# JSON crudo queda como vista secundaria en un expander, no como vista
+# principal.
+def _pintar_developer_estimate(data: dict) -> None:
+    if data.get("components"):
+        st.table(data["components"])
+    rango = data.get("total_hours_range")
+    if rango:
+        st.markdown(f"**Horas totales (rango):** {rango[0]:g}–{rango[1]:g} h")
+    for campo, titulo in [
+        ("technical_risks", "⚠️ Riesgos técnicos"),
+        ("stack_assumptions", "🧱 Asunciones de stack"),
+        ("uncertainty_drivers", "❓ Factores de incertidumbre"),
+    ]:
+        if data.get(campo):
+            st.markdown(f"**{titulo}**")
+            for item in data[campo]:
+                st.markdown(f"- {item}")
+
+
+def _pintar_pm_estimate(data: dict) -> None:
+    if data.get("phases"):
+        st.markdown("**Fases**")
+        st.table(data["phases"])
+    if data.get("milestones"):
+        st.markdown("**Hitos**")
+        st.table(data["milestones"])
+    equipo = data.get("team_composition") or {}
+    if equipo:
+        st.markdown(f"**Equipo:** {', '.join(equipo.get('roles', []))} — {equipo.get('size', 0):g} FTE")
+    rango = data.get("duration_weeks_range")
+    if rango:
+        st.markdown(f"**Duración (rango):** {rango[0]:g}–{rango[1]:g} semanas")
+    if data.get("blockers"):
+        st.markdown("**🚧 Bloqueantes**")
+        for item in data["blockers"]:
+            st.markdown(f"- {item}")
+
+
+def _pintar_executive_estimate(data: dict) -> None:
+    coste = data.get("headline_cost_range") or {}
+    duracion = data.get("headline_duration_range") or {}
+    columna_coste, columna_duracion, columna_confianza = st.columns(3)
+    with columna_coste:
+        st.metric("Coste estimado", f"{coste.get('min_eur', 0):,.0f}–{coste.get('max_eur', 0):,.0f} €")
+    with columna_duracion:
+        st.metric("Duración estimada", f"{duracion.get('min_weeks', 0):g}–{duracion.get('max_weeks', 0):g} sem.")
+    with columna_confianza:
+        st.metric("Confianza", data.get("confidence_level", "—").upper())
+    if data.get("top_three_risks"):
+        st.markdown("**⚠️ Top 3 riesgos**")
+        for item in data["top_three_risks"]:
+            st.markdown(f"- {item}")
+    recomendacion = data.get("go_no_go_recommendation")
+    if recomendacion:
+        st.info(f"**Recomendación:** {recomendacion}")
+
+
+def _pintar_phases_table_estimate(data: dict) -> None:
+    if data.get("phases"):
+        st.table(data["phases"])
+    st.markdown(f"**Total:** {data.get('total_hours', 0):g} h — ${data.get('total_cost_usd', 0):,.2f}")
+
+
+def _pintar_line_items_estimate(data: dict) -> None:
+    if data.get("items"):
+        st.table(data["items"])
+    st.markdown(f"**Total:** {data.get('total_hours', 0):g} h — ${data.get('total_cost_usd', 0):,.2f}")
+
+
+_RENDERERS_POR_TIER = {
+    "developer": _pintar_developer_estimate,
+    "pm": _pintar_pm_estimate,
+    "executive": _pintar_executive_estimate,
+}
+_RENDERERS_POR_OUTPUT_FORMAT = {
+    OutputFormat.PHASES_TABLE: _pintar_phases_table_estimate,
+    OutputFormat.LINE_ITEMS: _pintar_line_items_estimate,
+    OutputFormat.NARRATIVE: lambda data: st.markdown(data.get("text", "")),
+}
+
+
+def _pintar_structured_output(
+    structured_output: dict, *, tier: str | None, output_format: OutputFormat | None
+) -> None:
+    render_fn = None
+    if tier is not None:
+        render_fn = _RENDERERS_POR_TIER.get(tier)
+    elif output_format is not None:
+        render_fn = _RENDERERS_POR_OUTPUT_FORMAT.get(output_format)
+
+    if render_fn is not None:
+        render_fn(structured_output)
+    else:
+        st.json(structured_output)
+
+    with st.expander("Ver JSON"):
+        st.json(structured_output)
+
+
 with tab_conversacion:
     st.caption(
         "Sesión 5: la conversación mantiene memoria entre turnos (`project_metadata`) e historial con "
         "ventana deslizante, y acepta adjuntos (PDF/Word) como contexto adicional."
     )
     st.caption(
-        "⚠️ Esta pestaña hace **2 llamadas al LLM por turno** (la estimación + la extracción de memoria "
-        "con LLM, que corre siempre en paralelo a la heurística para poder compararlas)."
+        "⚠️ Cada turno hace **2 llamadas al LLM como mínimo** (la estimación + la extracción de memoria "
+        "con LLM, que corre siempre en paralelo a la heurística para poder compararlas). "
+        "Estructurado/validado y Actor-Critic-Boss (si los activas) añaden más — ver el panel de la izquierda."
     )
 
     columna_chat, columna_memoria = st.columns([2, 1])
@@ -389,10 +561,56 @@ with tab_conversacion:
             st.session_state.ultimo_resultado_conversacion = None
             st.rerun()
 
+        st.divider()
+        st.subheader("⚙️ Formato de este turno")
+        modo_respuesta = st.radio(
+            "Modo de respuesta",
+            options=["libre", "validado", "tier"],
+            format_func=lambda v: MODO_RESPUESTA_LABELS[v],
+            key="modo_respuesta_elegido",
+            help=(
+                "Texto libre: como hasta ahora, sin validar. Estructurado y validado (D-049, revive D-041/D-042): "
+                "fuerza y valida un schema según el formato de salida elegido, con reintento si el LLM se equivoca. "
+                "Por tier: la estructura cambia según el perfil de usuario (developer/pm/executive), no por formato."
+            ),
+        )
+
+        if modo_respuesta == "tier":
+            tier_elegido = st.radio(
+                "Tier (perfil de usuario)",
+                options=list(Tier),
+                format_func=lambda v: TIER_LABELS[v],
+                index=list(Tier).index(sesion_actual.tier) if sesion_actual else 0,
+                help="Vive en la sesión, no en cada petición (anti-patrón 1 de la lección: el tier no debe ser un parámetro libre del cliente).",
+            )
+            if sesion_actual is not None and tier_elegido != sesion_actual.tier:
+                sesion_actual.tier = tier_elegido
+
+        aplicar_acb = st.checkbox(
+            "Aplicar revisión Actor-Critic-Boss",
+            value=False,
+            key="aplicar_acb_checkbox",
+            help=(
+                "Independiente del modo de respuesta de arriba (D-049): funciona con texto libre, estructurado o "
+                f"por tier. Genera, revisa y corrige hasta {get_settings().ACTOR_CRITIC_MAX_ITERATIONS} veces antes "
+                "de aceptar la mejor versión disponible. Triplica como mínimo las llamadas al LLM — actívalo solo "
+                "cuando el coste de una estimación mal hecha lo justifique."
+            ),
+        )
+
     with columna_chat:
         for turno in st.session_state.historial_conversacion:
             with st.chat_message(turno["role"]):
-                st.markdown(turno["content"])
+                if turno.get("structured_output") is not None:
+                    _pintar_structured_output(
+                        turno["structured_output"],
+                        tier=turno.get("tier"),
+                        output_format=turno.get("output_format"),
+                    )
+                else:
+                    st.markdown(turno["content"])
+                if turno.get("acb_trace") is not None:
+                    _pintar_traza_acb(turno["acb_trace"])
 
         if st.session_state.get("sesion_expirada"):
             # Politica 2 ("cuando olvidar"): la sesion lleva mas de
@@ -428,28 +646,45 @@ with tab_conversacion:
                 placeholder="Ej.: 'El proyecto se llama BookFlow, equipo de 3 personas, usamos React y PostgreSQL.'",
                 height=120,
             )
-            columna_tipo, columna_detalle, columna_formato = st.columns(3)
-            with columna_tipo:
+            if modo_respuesta == "tier":
                 conv_project_type = st.selectbox(
                     "Tipo de proyecto",
                     options=list(ProjectType),
                     format_func=lambda v: PROJECT_TYPE_LABELS[v],
+                    index=list(ProjectType).index(st.session_state.conv_ultimo_project_type),
                     key="conv_project_type",
                 )
-            with columna_detalle:
-                conv_detail_level = st.selectbox(
-                    "Nivel de detalle",
-                    options=list(DetailLevel),
-                    format_func=lambda v: DETAIL_LEVEL_LABELS[v],
-                    key="conv_detail_level",
-                )
-            with columna_formato:
-                conv_output_format = st.selectbox(
-                    "Formato de salida",
-                    options=list(OutputFormat),
-                    format_func=lambda v: OUTPUT_FORMAT_LABELS[v],
-                    key="conv_output_format",
-                )
+                conv_detail_level = None
+                conv_output_format = None
+            else:
+                columna_tipo, columna_detalle, columna_formato = st.columns(3)
+                with columna_tipo:
+                    conv_project_type = st.selectbox(
+                        "Tipo de proyecto",
+                        options=list(ProjectType),
+                        format_func=lambda v: PROJECT_TYPE_LABELS[v],
+                        index=list(ProjectType).index(st.session_state.conv_ultimo_project_type),
+                        key="conv_project_type",
+                    )
+                with columna_detalle:
+                    conv_detail_level = st.selectbox(
+                        "Nivel de detalle",
+                        options=list(DetailLevel),
+                        format_func=lambda v: DETAIL_LEVEL_LABELS[v],
+                        index=list(DetailLevel).index(st.session_state.conv_ultimo_detail_level),
+                        key="conv_detail_level",
+                    )
+                with columna_formato:
+                    conv_output_format = st.selectbox(
+                        "Formato de salida",
+                        options=list(OutputFormat),
+                        format_func=lambda v: OUTPUT_FORMAT_LABELS[v],
+                        index=list(OutputFormat).index(st.session_state.conv_ultimo_output_format),
+                        key="conv_output_format",
+                        help="Con 'Estructurado y validado' arriba, este formato decide también el schema que se valida."
+                        if modo_respuesta == "validado"
+                        else None,
+                    )
             adjuntos_subidos = st.file_uploader(
                 "Adjuntos (opcional): PDF o Word",
                 type=["pdf", "docx"],
@@ -459,6 +694,15 @@ with tab_conversacion:
             enviar_turno = st.form_submit_button("Enviar")
 
         if enviar_turno:
+            # Recordar lo elegido para que el PROXIMO turno arranque con los
+            # mismos valores (D-050) - independiente de si este turno acaba
+            # bien, mal o con el mensaje vacio: el usuario ya los eligio.
+            st.session_state.conv_ultimo_project_type = conv_project_type
+            if conv_detail_level is not None:
+                st.session_state.conv_ultimo_detail_level = conv_detail_level
+            if conv_output_format is not None:
+                st.session_state.conv_ultimo_output_format = conv_output_format
+
             if len(transcript_input.strip()) < 5:
                 st.error("Escribe al menos unas palabras para este turno.")
             else:
@@ -474,19 +718,48 @@ with tab_conversacion:
                     descripcion_completa = (
                         f"{transcript_input}\n\n{bloque_adjuntos}" if bloque_adjuntos else transcript_input
                     )
-                    request_conversacion = EstimationRequest(
-                        description=descripcion_completa,
-                        project_type=conv_project_type,
-                        detail_level=conv_detail_level,
-                        output_format=conv_output_format,
-                    )
+                    texto_spinner = "Generando, revisando y corrigiendo (Actor-Critic-Boss)..." if aplicar_acb else "Generando estimación..."
                     try:
-                        resultado_conversacion = generate_session_estimation(sesion_actual, request_conversacion)
+                        with st.spinner(texto_spinner):
+                            if modo_respuesta == "tier":
+                                request_turno = TieredEstimationRequest(
+                                    description=descripcion_completa, project_type=conv_project_type
+                                )
+                                resultado_turno = generate_tiered_estimation(
+                                    sesion_actual, request_turno, apply_actor_critic_boss=aplicar_acb
+                                )
+                                contenido_mostrado = None  # se pinta como JSON (structured_output), no como texto
+                            else:
+                                request_turno = EstimationRequest(
+                                    description=descripcion_completa,
+                                    project_type=conv_project_type,
+                                    detail_level=conv_detail_level,
+                                    output_format=conv_output_format,
+                                )
+                                resultado_turno = generate_session_estimation(
+                                    sesion_actual,
+                                    request_turno,
+                                    validar_formato=(modo_respuesta == "validado"),
+                                    apply_actor_critic_boss=aplicar_acb,
+                                )
+                                contenido_mostrado = resultado_turno["text"]
+
                         st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
                         st.session_state.historial_conversacion.append(
-                            {"role": "assistant", "content": resultado_conversacion["text"]}
+                            {
+                                "role": "assistant",
+                                "content": contenido_mostrado,
+                                "structured_output": resultado_turno.get("structured_output"),
+                                "acb_trace": resultado_turno.get("actor_critic_boss"),
+                                "tier": resultado_turno.get("tier"),
+                                "output_format": conv_output_format if modo_respuesta == "validado" else None,
+                            }
                         )
-                        st.session_state.ultimo_resultado_conversacion = resultado_conversacion
+                        st.session_state.ultimo_resultado_conversacion = resultado_turno
+                        origen = f"💬 Conversación — {MODO_RESPUESTA_LABELS[modo_respuesta]}"
+                        if aplicar_acb:
+                            origen += " + Actor-Critic-Boss"
+                        st.session_state.ultima_llamada_global = {**resultado_turno, "_origen": origen}
                     except SessionExpiredError:
                         # No se añade el turno al historial: la sesion se
                         # archivo, la conversacion no continua en silencio
@@ -497,5 +770,19 @@ with tab_conversacion:
                         st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
                         st.session_state.historial_conversacion.append(
                             {"role": "assistant", "content": f"⚠️ No se pudo generar la estimación: {exc}"}
+                        )
+                    except ValueError as exc:
+                        # Cubre ValidationError de Pydantic y json.JSONDecodeError (ambas
+                        # subclases de ValueError): el ciclo fix·retry (D-049,
+                        # app/services/structured_generation.py) agotó sus intentos y el
+                        # LLM siguió sin devolver JSON valido contra el schema esperado.
+                        # Hallado en vivo probando esta pantalla (ver DECISIONS.md D-049):
+                        # el endpoint de la API ya capturaba esto (422), esta pantalla no.
+                        st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
+                        st.session_state.historial_conversacion.append(
+                            {
+                                "role": "assistant",
+                                "content": f"⚠️ El LLM no devolvió una respuesta válida tras reintentarlo: {exc}",
+                            }
                         )
                     st.rerun()

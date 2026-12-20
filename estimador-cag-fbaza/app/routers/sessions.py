@@ -7,8 +7,14 @@ Ver app/sessions.py (estado conversacional) y app/services/attachments.py
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.schemas.estimation import DetailLevel, EstimationRequest, EstimationResponse, OutputFormat, ProjectType
+from app.schemas.tier import Tier, TieredEstimationRequest, TieredEstimationResponse
 from app.services.attachments import construir_bloque_adjuntos
-from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_session_estimation
+from app.services.llm_service import (
+    DEFAULT_PROMPT_VERSION,
+    LLMServiceError,
+    generate_session_estimation,
+    generate_tiered_estimation,
+)
 from app.sessions import MetadataSource, SessionExpiredError, crear_sesion, obtener_sesion
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
@@ -47,6 +53,22 @@ async def estimate_in_session(
     metadata_source: MetadataSource | None = Form(
         None, description="Cual de las dos memorias (heuristica/llm_extractor) alimenta el prompt. Si se omite, se mantiene la ya configurada en la sesion."
     ),
+    validar_formato: bool = Form(
+        False,
+        description=(
+            "D-049 (revive D-041/D-042): fuerza y valida la respuesta contra un schema Pydantic segun "
+            "`output_format` (con reintento ante fallo), en vez de confiar en que el LLM siga la instruccion "
+            "del prompt. Si es False (por defecto), comportamiento identico a antes: texto libre, sin validar."
+        ),
+    ),
+    apply_actor_critic_boss: bool = Form(
+        False,
+        description=(
+            "Activa el patron Actor-Critic-Boss (L5): revision y correccion antes de devolver la estimacion. "
+            "Independiente de validar_formato (D-049): funciona con texto libre o con schema. Triplica las "
+            "llamadas al LLM - usar solo cuando el coste del error lo justifique (ver la leccion)."
+        ),
+    ),
 ) -> EstimationResponse:
     """Estimacion dentro de una sesion: acumula historial y memoria del proyecto.
 
@@ -62,6 +84,11 @@ async def estimate_in_session(
     las dos alimenta DE VERDAD el prompt de esta llamada (ver
     Session.metadata_activa() en app/sessions.py). Se puede cambiar en
     cualquier turno sin perder lo acumulado en la otra.
+
+    `validar_formato` y `apply_actor_critic_boss` son EJES INDEPENDIENTES
+    (D-049): los 4 estados (ninguno / solo uno / solo el otro / los dos) son
+    validos. Para una estructura por PERFIL de usuario (no por formato), usar
+    en su lugar /estimate-tiered.
     """
     sesion = obtener_sesion(session_id)
     if sesion is None:
@@ -84,7 +111,13 @@ async def estimate_in_session(
     )
 
     try:
-        resultado = generate_session_estimation(sesion, request, prompt_version=prompt_version)
+        resultado = generate_session_estimation(
+            sesion,
+            request,
+            prompt_version=prompt_version,
+            validar_formato=validar_formato,
+            apply_actor_critic_boss=apply_actor_critic_boss,
+        )
     except SessionExpiredError as exc:
         raise HTTPException(
             status_code=410,
@@ -99,3 +132,60 @@ async def estimate_in_session(
         raise HTTPException(status_code=502, detail=str(exc))
 
     return EstimationResponse(**resultado)
+
+
+@router.post("/sessions/{session_id}/estimate-tiered", response_model=TieredEstimationResponse)
+async def estimate_tiered_in_session(
+    session_id: str,
+    transcript: str = Form(..., description="Transcripcion o mensaje de este turno"),
+    project_type: ProjectType = Form(...),
+    attachments: list[UploadFile] = File(default=[]),
+    tier: Tier | None = Form(
+        None, description="Cambia el tier de la sesion (developer/pm/executive). Si se omite, se usa el ya configurado."
+    ),
+    apply_actor_critic_boss: bool = Form(
+        False,
+        description=(
+            "Activa el patron Actor-Critic-Boss (L5): revision y correccion antes de devolver la estimacion. "
+            "Triplica las llamadas al LLM - usar solo cuando el coste del error lo justifique (ver la leccion)."
+        ),
+    ),
+) -> TieredEstimationResponse:
+    """Estimacion con salida estructurada segun perfil de usuario (Sesion 5, L3) + revision opcional (L5).
+
+    Separado de /estimate (memoria/adjuntos, Paso 6 del enunciado) porque el
+    tier cambia la FORMA de la respuesta (JSON estructurado por perfil, no
+    texto libre con output_format/detail_level) - ver TieredEstimationRequest
+    en app/schemas/tier.py.
+    """
+    sesion = obtener_sesion(session_id)
+    if sesion is None:
+        raise HTTPException(status_code=404, detail=f"No existe la sesion '{session_id}'")
+    if tier is not None:
+        sesion.tier = tier
+
+    try:
+        adjuntos_leidos = [(adjunto.filename, await adjunto.read()) for adjunto in attachments]
+        bloque_adjuntos = await construir_bloque_adjuntos(adjuntos_leidos)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    descripcion_completa = f"{transcript}\n\n{bloque_adjuntos}" if bloque_adjuntos else transcript
+    request = TieredEstimationRequest(description=descripcion_completa, project_type=project_type)
+
+    try:
+        resultado = generate_tiered_estimation(sesion, request, apply_actor_critic_boss=apply_actor_critic_boss)
+    except SessionExpiredError as exc:
+        raise HTTPException(
+            status_code=410,
+            detail=(
+                f"{exc} Crea una sesion nueva: POST /sessions "
+                f"(opcionalmente con ?heredar_de={session_id} para conservar la memoria)."
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except LLMServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    return TieredEstimationResponse(**resultado)
