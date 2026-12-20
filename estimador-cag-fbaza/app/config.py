@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     # truncado porque vive en una estructura aparte.
     MAX_CONVERSATION_TURNS: int = 6
 
+    # Politica 2 de "cuando olvidar" (ver la leccion de memoria, Sesion 5):
+    # una sesion sin actividad durante este tiempo se considera archivada.
+    # No hay tarea en segundo plano: se comprueba de forma perezosa al
+    # acceder a la sesion (ver obtener_sesion() en app/sessions.py).
+    SESSION_TTL_HOURS: int = 24
+
     @model_validator(mode="after")
     def validar_clave_del_proveedor(self) -> "Settings":
         """Exige la clave del proveedor seleccionado (fail fast al arrancar, no en la primera peticion)."""

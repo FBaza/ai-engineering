@@ -9,19 +9,29 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from app.schemas.estimation import DetailLevel, EstimationRequest, EstimationResponse, OutputFormat, ProjectType
 from app.services.attachments import construir_bloque_adjuntos
 from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_session_estimation
-from app.sessions import MetadataSource, crear_sesion, obtener_sesion
+from app.sessions import MetadataSource, SessionExpiredError, crear_sesion, obtener_sesion
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
 
 
 @router.post("/sessions")
-async def create_session() -> dict:
+async def create_session(
+    heredar_de: str | None = None,
+) -> dict:
     """Crea una sesion conversacional vacia y devuelve su identificador.
 
     Las peticiones de estimacion posteriores (POST /sessions/{id}/estimate)
     llevan este `session_id` para acumular historial y memoria del proyecto.
+
+    `heredar_de` (opcional, Politica 2 de "cuando olvidar"): id de una
+    sesion existente (tipicamente una archivada por TTL, aunque funciona
+    con cualquiera) cuya memoria (heuristica y LLM) se copia a la sesion
+    nueva. El historial de turnos NUNCA se hereda: eso es precisamente lo
+    que distingue "sesion nueva" de "seguir la misma conversacion". Si el
+    id no existe, se crea la sesion vacia igualmente (no es un error).
     """
-    sesion = crear_sesion()
+    sesion_previa = obtener_sesion(heredar_de) if heredar_de else None
+    sesion = crear_sesion(heredar_metadata_de=sesion_previa)
     return {"session_id": sesion.session_id}
 
 
@@ -75,6 +85,14 @@ async def estimate_in_session(
 
     try:
         resultado = generate_session_estimation(sesion, request, prompt_version=prompt_version)
+    except SessionExpiredError as exc:
+        raise HTTPException(
+            status_code=410,
+            detail=(
+                f"{exc} Crea una sesion nueva: POST /sessions "
+                f"(opcionalmente con ?heredar_de={session_id} para conservar la memoria)."
+            ),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except LLMServiceError as exc:

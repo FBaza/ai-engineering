@@ -192,3 +192,64 @@ async def test_llm_extractor_detecta_mas_que_la_heuristica_y_cambiar_fuente_no_p
     # additional_facts: algo del presupuesto/microservicios que no encaja en los otros campos.
     hechos_extra = " ".join(sesion.project_metadata_llm.additional_facts).lower()
     assert "5000" in hechos_extra or "presupuesto" in hechos_extra or "microservicio" in hechos_extra
+
+
+async def test_sesion_archivada_por_ttl_devuelve_410_sin_llamar_al_llm() -> None:
+    """Politica 2 ('cuando olvidar'): una sesion archivada se niega a continuar, en vez de seguir en silencio.
+
+    No hace falta ninguna llamada real al LLM: generate_session_estimation()
+    comprueba `session.archivada` ANTES de renderizar el prompt o llamar al
+    wrapper (ver app/services/llm_service.py).
+    """
+    from datetime import datetime, timedelta
+
+    from app.sessions import obtener_sesion
+
+    async with await _cliente() as cliente:
+        creada = await cliente.post("/api/v1/sessions")
+        session_id = creada.json()["session_id"]
+
+        sesion = obtener_sesion(session_id)
+        assert sesion is not None
+        sesion.updated_at = datetime.utcnow() - timedelta(hours=48)
+
+        respuesta = await cliente.post(
+            f"/api/v1/sessions/{session_id}/estimate",
+            data={
+                "transcript": "Este turno no deberia procesarse, la sesion esta archivada.",
+                "project_type": "web_saas",
+                "detail_level": "summary",
+                "output_format": "narrative",
+            },
+        )
+
+    assert respuesta.status_code == 410
+    assert "archivada" in respuesta.json()["detail"].lower()
+    assert sesion.archivada is True
+
+
+async def test_crear_sesion_heredando_memoria_de_una_archivada() -> None:
+    """POST /sessions?heredar_de=<id> copia la memoria sin arrastrar el historial."""
+    from datetime import datetime, timedelta
+
+    from app.sessions import ProjectMetadata, obtener_sesion
+
+    async with await _cliente() as cliente:
+        creada = await cliente.post("/api/v1/sessions")
+        session_id_vieja = creada.json()["session_id"]
+
+        vieja = obtener_sesion(session_id_vieja)
+        assert vieja is not None
+        vieja.project_metadata_heuristica = ProjectMetadata(project_name="legado")
+        vieja.updated_at = datetime.utcnow() - timedelta(hours=48)
+
+        heredada = await cliente.post(f"/api/v1/sessions?heredar_de={session_id_vieja}")
+
+    assert heredada.status_code == 200
+    session_id_nueva = heredada.json()["session_id"]
+    assert session_id_nueva != session_id_vieja
+
+    nueva = obtener_sesion(session_id_nueva)
+    assert nueva is not None
+    assert nueva.project_metadata_heuristica.project_name == "legado"
+    assert len(nueva.history.turns) == 0

@@ -25,7 +25,7 @@ de despliegue y produccion, no a esta sesion de arquitectura CAG).
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
@@ -145,6 +145,12 @@ class Session(BaseModel):
     metadata_source: MetadataSource = "heuristica"
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
+    archivada: bool = False
+    """Politica 2 ("TTL por sesion"): True si obtener_sesion() detecto que
+    llevaba mas de SESSION_TTL_HOURS sin actividad. Una sesion archivada NO
+    se borra (se conserva intacta para auditoria, mismo criterio que la
+    Politica 3) pero generate_session_estimation() se niega a seguir
+    conversando en ella - ver SessionExpiredError mas abajo."""
 
     def metadata_activa(self) -> ProjectMetadata:
         """La memoria que de verdad alimenta el prompt, segun `metadata_source`."""
@@ -153,20 +159,65 @@ class Session(BaseModel):
         return self.project_metadata_heuristica
 
 
+class SessionExpiredError(Exception):
+    """La sesion lleva mas de SESSION_TTL_HOURS sin actividad (Politica 2 de "cuando olvidar").
+
+    Quien la capture (el router o streamlit_app.py) debe ofrecer al usuario
+    las dos opciones que describe la leccion: crear una sesion nueva vacia
+    (`crear_sesion()`) o crear una nueva heredando la memoria de esta
+    (`crear_sesion(heredar_metadata_de=sesion_vieja)`). Nunca se reanuda la
+    conversacion archivada en silencio.
+    """
+
+    def __init__(self, session_id: str):
+        self.session_id = session_id
+        super().__init__(f"La sesion '{session_id}' esta archivada por inactividad (> {get_settings().SESSION_TTL_HOURS}h)")
+
+
 # Diccionario en memoria del proceso (ver docstring del modulo: deliberadamente
 # simple, no persiste entre reinicios). Patron "singleton perezoso" igual que
 # `_cache` en llm_service.py, pero aqui no hace falta conexion externa.
 _sesiones: dict[str, Session] = {}
 
 
-def crear_sesion() -> Session:
+def crear_sesion(heredar_metadata_de: Session | None = None) -> Session:
+    """Crea una sesion nueva, vacia de historial.
+
+    `heredar_metadata_de` (Politica 2, reanudacion tras archivado; tambien
+    util en general): si se aporta una sesion, la nueva arranca con una
+    COPIA de sus dos memorias (heuristica y LLM) y la misma `metadata_source`
+    - pero el historial de turnos SIEMPRE empieza vacio: "sesion nueva" es
+    precisamente no arrastrar el array de mensajes, solo los hechos ya
+    destilados.
+    """
     sesion = Session()
+    if heredar_metadata_de is not None:
+        sesion.project_metadata_heuristica = heredar_metadata_de.project_metadata_heuristica.model_copy()
+        sesion.project_metadata_llm = heredar_metadata_de.project_metadata_llm.model_copy()
+        sesion.metadata_source = heredar_metadata_de.metadata_source
     _sesiones[sesion.session_id] = sesion
     return sesion
 
 
 def obtener_sesion(session_id: str) -> Session | None:
-    return _sesiones.get(session_id)
+    """Recupera una sesion por id, marcandola `archivada` si supera el TTL (Politica 2).
+
+    La comprobacion es PEREZOSA (al acceder), no una tarea en segundo plano:
+    no hay scheduler en este servicio. La sesion expirada no se borra ni se
+    oculta aqui - se sigue devolviendo, para que quien llama pueda leer sus
+    datos (p. ej. para ofrecer heredar memoria), pero con `archivada=True`
+    para que generate_session_estimation() se niegue a continuar la
+    conversacion en ella.
+    """
+    sesion = _sesiones.get(session_id)
+    if sesion is not None and not sesion.archivada and sesion_expirada(sesion):
+        sesion.archivada = True
+    return sesion
+
+
+def sesion_expirada(sesion: Session) -> bool:
+    limite = timedelta(hours=get_settings().SESSION_TTL_HOURS)
+    return datetime.utcnow() - sesion.updated_at > limite
 
 
 _PATRON_NOMBRE_PROYECTO = re.compile(
@@ -179,6 +230,16 @@ _PATRON_EQUIPO = re.compile(
 )
 _PATRON_ALCANCE = re.compile(
     r"(?:alcance (?:acordado|es|acotado a)|scope (?:is|agreed))\s*:?\s*([^\.\n]{10,200})[\.\n]",
+    re.IGNORECASE,
+)
+# Politica 1 ("revision explicita", ver la leccion de memoria): fragmento de
+# texto donde el usuario descarta una tecnologia ya mencionada. Se extrae el
+# fragmento y LUEGO se comprueba que contenga una de TECNOLOGIAS_CONOCIDAS,
+# en vez de capturar el nombre directamente con la regex - mas robusto ante
+# variaciones ("Rails", "rails", con mas palabras alrededor...).
+_PATRON_TECNOLOGIA_DESCARTADA = re.compile(
+    r"(?:ya no (?:usamos|usaremos|vamos a usar)|dejamos de usar|descartamos|abandonamos|no (?:usaremos|vamos a usar))"
+    r"\s+([a-z0-9\s\.\-]+?)(?:[,;\n]|$| por | en favor de )",
     re.IGNORECASE,
 )
 
@@ -199,9 +260,13 @@ def actualizar_metadata_heuristica(metadata: ProjectMetadata, user_turn: str, as
     sabe buscar - es la limitacion que motiva comparar contra el extractor
     LLM (actualizar_metadata_llm_extractor(), en app/services/llm_service.py).
 
-    Solo rellena un campo si todavia esta vacio (no pisa un hecho ya
-    establecido con una deteccion mas debil de un turno posterior) o anade
-    tecnologias nuevas a la lista existente, sin duplicar.
+    POLITICA 1 ("revision explicita", ver la leccion): `project_name`,
+    `assumed_team_size` y `agreed_scope` solo se rellenan si todavia estan
+    vacios - esta heuristica NO puede corregir un valor ya fijado en un
+    turno anterior (limitacion conocida, ver README.md). `mentioned_technologies`
+    si soporta revision, pero solo para el caso concreto de "tecnologia
+    descartada explicitamente" (`_PATRON_TECNOLOGIA_DESCARTADA`): el resto
+    de tecnologias detectadas se ACUMULAN, nunca se quitan solas.
     """
     combinado = f"{user_turn}\n{assistant_turn}".lower()
     actualizaciones: dict = {}
@@ -222,9 +287,20 @@ def actualizar_metadata_heuristica(metadata: ProjectMetadata, user_turn: str, as
             actualizaciones["agreed_scope"] = coincidencia.group(1).strip()
 
     tecnologias_encontradas = {tecnologia for tecnologia in TECNOLOGIAS_CONOCIDAS if tecnologia in combinado}
-    if tecnologias_encontradas:
-        fusionadas = sorted(set(metadata.mentioned_technologies) | tecnologias_encontradas)
-        actualizaciones["mentioned_technologies"] = fusionadas
+
+    tecnologias_descartadas: set[str] = set()
+    for coincidencia in _PATRON_TECNOLOGIA_DESCARTADA.finditer(combinado):
+        fragmento = coincidencia.group(1)
+        tecnologias_descartadas |= {tecnologia for tecnologia in TECNOLOGIAS_CONOCIDAS if tecnologia in fragmento}
+
+    if tecnologias_encontradas or tecnologias_descartadas:
+        # El orden importa: primero se anaden las detectadas en todo el
+        # turno (incluye el propio nombre de la que se esta descartando, ya
+        # que aparece literalmente en el texto), y LUEGO se quitan las
+        # descartadas - asi "ya no usamos Rails, ahora Node" no deja "rails"
+        # colgado por haberlo visto en el fragmento de rechazo.
+        fusionadas = (set(metadata.mentioned_technologies) | tecnologias_encontradas) - tecnologias_descartadas
+        actualizaciones["mentioned_technologies"] = sorted(fusionadas)
 
     if not actualizaciones:
         return metadata

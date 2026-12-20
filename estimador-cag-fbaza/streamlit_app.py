@@ -50,7 +50,7 @@ from app.services.llm_service import (
     generate_estimation_streaming,
     generate_session_estimation,
 )
-from app.sessions import crear_sesion, obtener_sesion
+from app.sessions import SessionExpiredError, crear_sesion, obtener_sesion
 
 _PROMPTS_ESTIMATION_DIR = Path(__file__).parent / "app" / "prompts" / "estimation"
 
@@ -132,6 +132,12 @@ if "historial_conversacion" not in st.session_state:
 
 if "ultimo_resultado_conversacion" not in st.session_state:
     st.session_state.ultimo_resultado_conversacion = None
+
+if "sesion_expirada" not in st.session_state:
+    # Politica 2 ("cuando olvidar", ver app/sessions.py): True cuando la
+    # ultima llamada detecto que la sesion activa lleva mas de
+    # SESSION_TTL_HOURS sin actividad (SessionExpiredError).
+    st.session_state.sesion_expirada = False
 
 
 # --- Panel lateral (Nivel 3): contexto y metricas de la pestaña "Petición única" ---
@@ -388,6 +394,34 @@ with tab_conversacion:
             with st.chat_message(turno["role"]):
                 st.markdown(turno["content"])
 
+        if st.session_state.get("sesion_expirada"):
+            # Politica 2 ("cuando olvidar"): la sesion lleva mas de
+            # SESSION_TTL_HOURS sin actividad. No se reanuda en silencio -
+            # se ofrecen las dos opciones de la leccion (reset explicito o
+            # heredar memoria), igual que describe SessionExpiredError.
+            st.warning(
+                "⏳ Esta conversación lleva más de "
+                f"{get_settings().SESSION_TTL_HOURS}h sin actividad y se ha archivado. "
+                "Elige cómo continuar:"
+            )
+            columna_cero, columna_heredar = st.columns(2)
+            with columna_cero:
+                if st.button("🆕 Empezar de cero"):
+                    st.session_state.sesion_activa_id = crear_sesion().session_id
+                    st.session_state.historial_conversacion = []
+                    st.session_state.ultimo_resultado_conversacion = None
+                    st.session_state.sesion_expirada = False
+                    st.rerun()
+            with columna_heredar:
+                if st.button("🧠 Nueva sesión heredando memoria"):
+                    sesion_vieja = obtener_sesion(st.session_state.sesion_activa_id)
+                    st.session_state.sesion_activa_id = crear_sesion(heredar_metadata_de=sesion_vieja).session_id
+                    st.session_state.historial_conversacion = []
+                    st.session_state.ultimo_resultado_conversacion = None
+                    st.session_state.sesion_expirada = False
+                    st.rerun()
+            st.stop()
+
         with st.form("conversation_form", clear_on_submit=True):
             transcript_input = st.text_area(
                 "Mensaje o transcripción de este turno",
@@ -446,14 +480,21 @@ with tab_conversacion:
                         detail_level=conv_detail_level,
                         output_format=conv_output_format,
                     )
-                    st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
                     try:
                         resultado_conversacion = generate_session_estimation(sesion_actual, request_conversacion)
+                        st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
                         st.session_state.historial_conversacion.append(
                             {"role": "assistant", "content": resultado_conversacion["text"]}
                         )
                         st.session_state.ultimo_resultado_conversacion = resultado_conversacion
+                    except SessionExpiredError:
+                        # No se añade el turno al historial: la sesion se
+                        # archivo, la conversacion no continua en silencio
+                        # (ver Politica 2, app/sessions.py). El aviso con
+                        # las dos opciones se pinta en el siguiente rerun.
+                        st.session_state.sesion_expirada = True
                     except LLMServiceError as exc:
+                        st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
                         st.session_state.historial_conversacion.append(
                             {"role": "assistant", "content": f"⚠️ No se pudo generar la estimación: {exc}"}
                         )

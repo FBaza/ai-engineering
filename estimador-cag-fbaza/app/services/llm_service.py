@@ -26,7 +26,7 @@ from app.schemas.estimation import EstimationRequest
 from app.services import llm_wrapper
 from app.services.cache_service import CacheService
 from app.services.llm_wrapper import LLMServiceError  # re-exportado: quien ya importaba esto desde aqui sigue funcionando
-from app.sessions import ProjectMetadata, Session, actualizar_metadata_heuristica
+from app.sessions import ProjectMetadata, Session, SessionExpiredError, actualizar_metadata_heuristica
 
 __all__ = [
     "LLMServiceError",
@@ -138,8 +138,8 @@ _EXTRACTION_PROMPT = """Recibes el estado actual de la memoria de una conversaci
 Reglas:
 - Solo actualiza un campo cuando el turno aporte evidencia clara.
 - Conserva los valores existentes salvo que el usuario los revise explicitamente.
-- Para mentioned_technologies, anade elementos nuevos sin duplicar los existentes.
 - additional_facts: hechos relevantes sobre el proyecto que NO encajen en los otros campos (presupuesto, restricciones, decisiones de alcance, plazos, integraciones obligatorias...). Anade solo hechos nuevos, sin repetir lo que ya dicen los otros campos.
+- mentioned_technologies: anade tecnologias nuevas sin duplicar, Y ELIMINA cualquier tecnologia que el usuario descarte o abandone explicitamente en este turno (ej. "ya no usamos X", "dejamos X por Y", "descartamos X").
 - Si no hay ningun hecho nuevo relevante, devuelve los mismos valores que la memoria actual.
 
 Memoria actual (JSON):
@@ -237,7 +237,15 @@ def generate_session_estimation(
        llamadas al LLM por turno (la estimacion + la extraccion), no una.
        Mutacion in-place: `session` es el mismo objeto guardado en el
        diccionario en memoria de app/sessions.py.
+    5. Se niega a continuar una sesion `archivada` (Politica 2 de "cuando
+       olvidar", ver app/sessions.py): lanza SessionExpiredError en vez de
+       seguir conversando en silencio con contexto potencialmente obsoleto.
+       Quien llama debe ofrecer crear una sesion nueva (con o sin herencia
+       de memoria, ver crear_sesion()).
     """
+    if session.archivada:
+        raise SessionExpiredError(session.session_id)
+
     request_id = uuid.uuid4().hex[:8]
     with structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id):
         system_prompt, user_prompt = render_estimation_prompt(
