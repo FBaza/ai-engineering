@@ -35,7 +35,7 @@ pythonpath = ["."]
 asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "strict"
 markers = [
-    "integration: hace llamadas reales a un LLM (coste y latencia reales). Pendiente aplicarlo retroactivamente a los tests de integracion anteriores a la Fase 0 (ver DECISIONS.md D-056, BACKLOG.md gap 🔴 de CI).",
+    "integration: hace llamadas reales a un LLM (coste y latencia reales). Aplicado a toda la suite que llama a un LLM real (ver DECISIONS.md D-056/D-058); 'pytest -m \"not integration\"' corre solo los tests deterministas.",
     "eval: test parametrizado sobre evals/golden_dataset.json (Fase 0, D-055/D-056). Implica 'integration'.",
     "llm_judge: metrica Familia 3 (DeepEval/GEval sobre Haiku, evals/llm_judge.py). Opcional y no bloqueante: no corre con 'pytest -m eval' solo, hace falta '-m llm_judge' aparte.",
 ]

@@ -88,6 +88,24 @@ class ProjectMetadata(BaseModel):
             and not self.additional_facts
         )
 
+    def resumen_sin_pii(self) -> dict:
+        """Resumen apto para logs: solo booleanos/conteos, nunca el valor real.
+
+        Gap de seguridad (auditoria de codigo, 2026-12-24): loguear este
+        modelo entero (`model_dump()`) expone en texto plano nombre de
+        cliente, tamano de equipo, tecnologias y `additional_facts` (que
+        puede incluir presupuesto o condiciones contractuales). Este resumen
+        basta para depurar si una actualizacion de memoria tuvo efecto (hay
+        dato nuevo, crecio una lista) sin exponer CUAL es el dato.
+        """
+        return {
+            "project_name_set": self.project_name is not None,
+            "assumed_team_size_set": self.assumed_team_size is not None,
+            "mentioned_technologies_count": len(self.mentioned_technologies),
+            "agreed_scope_set": self.agreed_scope is not None,
+            "additional_facts_count": len(self.additional_facts),
+        }
+
 
 class ConversationHistory(BaseModel):
     """Historial bruto de mensajes, con ventana deslizante.

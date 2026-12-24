@@ -11,8 +11,11 @@ de abstraccion de proveedores (Anthropic/OpenAI, con fallback automatico via
 `litellm`), cache de respuestas sobre Redis y logging estructurado (`structlog`).
 
 Desde la Sesión 5 incluye también conversaciones con memoria (sesiones multi-turno
-con `project_metadata` persistente) y soporte de adjuntos (PDF/Word) como contexto
-adicional.
+con `project_metadata` persistente), soporte de adjuntos (PDF/Word) como contexto
+adicional, salida estructurada y validada, estimación adaptada por perfil (tier) y
+el patrón Actor-Critic-Boss (opt-in) — ver la sección "Sesión 5" más abajo. Desde el
+24/12 incluye además un framework de evals propio (`evals/`, Fase 0 de la Sesión 6)
+con golden dataset, métricas deterministas y juez LLM opcional.
 
 Ejercicios de las Sesiones 2, 3, 4 y 5 del Master en AI Engineering (LIDR).
 
@@ -23,29 +26,51 @@ estimador-cag-fbaza/
 ├── streamlit_app.py            # formulario de producto (Streamlit) - punto de entrada principal
 ├── docker-compose.yml          # levanta Redis (cache)
 ├── app/
-│   ├── main.py                 # app FastAPI, incluye el router, GET /health
-│   ├── config.py                # configuracion (Pydantic BaseSettings, .env)
-│   ├── logging_config.py        # logging estructurado (structlog)
+│   ├── main.py                       # app FastAPI, incluye el router, GET /health
+│   ├── config.py                     # configuracion (Pydantic BaseSettings, .env)
+│   ├── logging_config.py             # logging estructurado (structlog)
 │   ├── routers/
-│   │   ├── estimations.py       # POST /api/v1/estimate, POST /api/v1/estimate/stream
-│   │   └── sessions.py           # POST /api/v1/sessions, POST /api/v1/sessions/{id}/estimate (Sesion 5)
-│   ├── sessions.py               # estado conversacional: ConversationHistory, ProjectMetadata, Session (Sesion 5)
+│   │   ├── estimations.py            # POST /api/v1/estimate, POST /api/v1/estimate/stream
+│   │   └── sessions.py               # POST /api/v1/sessions, .../estimate, .../estimate-tiered (Sesion 5)
+│   ├── sessions.py                   # estado conversacional: ConversationHistory, ProjectMetadata, Session, Tier (Sesion 5)
 │   ├── services/
-│   │   ├── llm_service.py       # renderiza el prompt + orquesta cache/wrapper
-│   │   ├── llm_wrapper.py       # abstraccion de proveedores (litellm) + fallback
-│   │   ├── cache_service.py     # cache exact-match sobre Redis
-│   │   ├── attachments.py        # extraccion de texto de adjuntos PDF/Word (Sesion 5, Camino B)
-│   │   └── pricing.py           # calculo de coste aproximado
+│   │   ├── llm_service.py            # renderiza el prompt + orquesta cache/wrapper/memoria
+│   │   ├── llm_wrapper.py            # abstraccion de proveedores (litellm) + fallback
+│   │   ├── cache_service.py          # cache exact-match sobre Redis (solo peticion unica)
+│   │   ├── attachments.py            # extraccion de texto de adjuntos PDF/Word (Sesion 5, Camino B)
+│   │   ├── pricing.py                # calculo de coste aproximado
+│   │   ├── actor_critic_boss.py      # patron Actor-Critic-Boss, opt-in (Sesion 5, L5, D-048/D-049)
+│   │   ├── structured_generation.py  # ciclo fix-retry para validar_formato (D-049)
+│   │   └── json_utils.py             # extraer_primer_json(): tolera envoltorio Markdown/texto extra
 │   ├── schemas/
-│   │   └── estimation.py        # request/response tipados (Pydantic): enums, EstimationRequest/Response
+│   │   ├── estimation.py             # request/response tipados (Pydantic): enums, EstimationRequest/Response
+│   │   ├── tier.py                   # Tier, Developer/Pm/ExecutiveEstimate, TIER_CONFIG (D-047)
+│   │   ├── structured_output.py      # PhasesTable/LineItems/NarrativeEstimate (D-049)
+│   │   └── actor_critic_boss.py      # ActorCriticBossTrace, BossDecision (D-048/D-049)
+│   ├── context/
+│   │   └── examples.py               # SIN USO desde la Sesion 4 (D-037/D-038) - pendiente de borrar
 │   └── prompts/
-│       ├── loader.py             # render_estimation_prompt(request, version) -> (system, user)
-│       └── estimation/
-│           ├── v1/                # system.j2 (delimitadores XML) + user.j2 + examples.j2
-│           └── v2/                # variacion deliberada: mismos prompts, delimitadores Markdown
+│       ├── loader.py                 # render_estimation_prompt()/render_tier_prompt() -> (system, user)
+│       ├── estimation/
+│       │   ├── v1/                   # system.j2 (delimitadores XML) + user.j2 + examples.j2
+│       │   └── v2/                   # variacion deliberada: mismos prompts, delimitadores Markdown
+│       └── tier/                     # developer.j2/pm.j2/executive.j2 (reutilizan examples.j2/user.j2 de v1)
+├── evals/                            # Fase 0: framework de evals propio (D-055/D-056/D-057)
+│   ├── dataset.py                    # golden_dataset.json: 22 casos, 5 categorias x 6 superficies de salida
+│   ├── metrics.py                    # 4 metricas deterministas, polimorficas por modo de salida
+│   ├── llm_judge.py                  # juez GEval/Haiku (DeepEval, AnthropicModel nativo)
+│   ├── acb_bad_candidates.py         # candidatos defectuosos fabricados a mano, para probar el Critic
+│   └── reports/                      # golden_dataset_report.json, lo genera tests/conftest.py
 ├── tests/
-│   └── prompts/
-│       └── test_estimation_v1.py # tests de las plantillas (sin llamar al LLM)
+│   ├── conftest.py                              # vuelca el reporte del golden dataset al terminar pytest
+│   ├── prompts/test_estimation_v1.py             # tests de plantillas (sin llamar al LLM)
+│   ├── test_sessions_heuristica.py               # tests de actualizar_metadata_heuristica() (sin llamar al LLM)
+│   ├── test_sessions.py                          # [integration] flujo conversacional (memoria, adjuntos, TTL)
+│   ├── test_tier.py                              # [integration] patron tier
+│   ├── test_actor_critic_boss.py                 # [integration] Actor-Critic-Boss sobre tier
+│   ├── test_structured_output.py                 # [integration] validar_formato + ACB sobre texto libre
+│   ├── test_golden_dataset.py                    # [eval, integration] Fase 0: golden dataset + juez LLM opcional
+│   └── test_acb_critic_detects_real_problem.py   # [eval, integration] Fase 0: Critic sobre candidatos malos
 ├── transcripcion_ejemplo.md     # ejemplo de body JSON para POST /api/v1/estimate
 ├── .env.example
 └── pyproject.toml
@@ -105,18 +130,30 @@ uv sync
 ## Ejecutar los tests
 
 ```bash
-uv run pytest
+uv run pytest                      # suite completa, incluidas llamadas reales a un LLM
+uv run pytest -m "not integration" # solo los deterministas, sin tocar ningun LLM (milisegundos)
+uv run pytest -m eval              # solo el golden dataset de la Fase 0 (evals/)
+uv run pytest -m llm_judge         # golden dataset + juez GEval/Haiku (coste y latencia extra, opcional)
 ```
 
-`tests/prompts/test_estimation_v1.py` son tests de las plantillas de prompt: comprueban
-que el render incluye la descripcion, que `output_format`/`detail_level` cambian el
-texto del system prompt, que `reference_projects` es opcional y que `v2` usa
-delimitadores distintos a `v1`. No llaman a ningun LLM ni a Redis: corren en
-milisegundos.
+Marcador **`integration`** (`pyproject.toml`): lo lleva todo test que llama a un LLM
+de verdad (coste y latencia reales; necesita `ANTHROPIC_API_KEY` u `OPENAI_API_KEY`
+en `.env`). Sin él — `tests/prompts/test_estimation_v1.py` (plantillas de prompt:
+el render incluye la descripcion, `output_format`/`detail_level` cambian el texto,
+`reference_projects` es opcional, `v2` usa delimitadores distintos a `v1`) y
+`tests/test_sessions_heuristica.py` (heurística de memoria) — corren en milisegundos,
+sin tocar ningún proveedor ni Redis: pensado para poder montar CI más adelante
+ejecutando solo esos por defecto.
 
-`tests/test_sessions.py` (Sesión 5) son tests de integración que **sí llaman al LLM
-de verdad** (necesitan una clave de API real en `.env`) — ver la sección "Sesión 5"
-más abajo.
+`eval` implica `integration`: son los tests parametrizados sobre
+`evals/golden_dataset.json` (Fase 0, D-055/D-056/D-057 — ver `DECISIONS.md` del
+proyecto de seguimiento del curso). `llm_judge` es una tercera dimensión opcional y
+no bloqueante (juicio cualitativo vía DeepEval/GEval sobre Haiku) que no corre con
+`-m eval` a solas.
+
+El resto de tests de integración (`test_sessions.py`, `test_tier.py`,
+`test_actor_critic_boss.py`, `test_structured_output.py`) se detallan en la sección
+"Sesión 5" más abajo.
 
 ## Comprobar que el cache esta funcionando
 
@@ -261,11 +298,11 @@ heurística.
 **Hallazgo real de ingeniería, verificado con una llamada real, no de memoria**:
 `response_format={"type": "json_object"}` está documentado como soportado por
 `litellm`, y en la práctica, con Anthropic (`claude-haiku-4-5`), el modelo sigue
-envolviendo el JSON en un bloque de código Markdown (```` ```json ... ``` ````), que
-rompe el parseo si se asume el texto ya limpio. Se corrige con un paso defensivo
-(`_limpiar_json_markdown()`) que quita el envoltorio antes de validar contra el
-schema — no asumir que `response_format` garantiza JSON puro con todos los
-proveedores.
+envolviendo el JSON en un bloque de código Markdown (```` ```json ... ``` ````), y a
+veces añade texto después del JSON pese a pedírsele "EXCLUSIVAMENTE JSON". Se corrige
+con `extraer_primer_json()` (`app/services/json_utils.py`): localiza el primer `{` y
+decodifica solo ese objeto, ignorando cualquier envoltorio o texto detrás — no asumir
+que `response_format` garantiza JSON puro con todos los proveedores.
 
 ### Decisión: el flujo de sesión NO usa el cache de Redis
 
@@ -283,10 +320,30 @@ no lo pide para este endpoint y añadir streaming al historial multi-turno (con
 reconstrucción de `request_id`/metadatos igual que en `generate_estimation_streaming`)
 queda como mejora futura si hace falta.
 
-### Fuera de alcance (explícito en el enunciado)
+### Tier y Actor-Critic-Boss (Sesión 5, L3/L5, D-047/D-048/D-049)
 
-El patrón **tier** (prompts adaptativos por perfil) y **Actor-Critic-Boss** son
-contenido del directo del 22/12, no de este ejercicio — no se implementan aquí.
+El enunciado dejaba estos dos patrones para el directo del 22/12, fuera de la
+entrega base — **sí se implementaron**, en un bloque de trabajo aparte antes de esa
+clase (D-046):
+
+- **Tier** (`app/schemas/tier.py`, `app/prompts/tier/`): `Session.tier`
+  (`developer`/`pm`/`executive`) decide qué schema Pydantic y qué template Jinja2
+  usa `POST /sessions/{id}/estimate-tiered`. El tier vive en la sesión, no en cada
+  petición (evita el anti-patrón "tier en el frontend", aunque sigue sin ser una
+  fuente de confianza real por no haber autenticación en este proyecto — limitación
+  conocida y documentada).
+- **Actor-Critic-Boss** (`app/services/actor_critic_boss.py`): opt-in por petición
+  (`apply_actor_critic_boss`, **nunca** por defecto — triplica las llamadas al LLM).
+  Critic y Boss son genéricos (no un schema por tier), acotados a
+  `ACTOR_CRITIC_MAX_ITERATIONS=2`, con traza transparente (iteraciones usadas, quién
+  aceptó, issues por iteración) expuesta en la respuesta de la API y en Streamlit.
+- Desde D-049, los dos ejes viven dentro de **"💬 Conversación con memoria"** (no en
+  una pestaña aparte), junto con `validar_formato` (structured output revivido de
+  D-041/D-042 — ver `app/services/structured_generation.py`).
+
+Detalle completo de diseño (presupuesto de tokens, reintentos ante truncamiento,
+generalización de `BossDecision`) en `DECISIONS.md` del proyecto de seguimiento del
+curso (D-047 a D-049).
 
 ### Probar el flujo de sesión
 

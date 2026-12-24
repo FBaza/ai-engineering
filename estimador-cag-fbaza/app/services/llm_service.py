@@ -337,11 +337,16 @@ def generate_session_estimation(
         else:
             texto_mostrado = texto_final
 
+        # Gap de seguridad cerrado (auditoria 2026-12-24): antes se logueaba
+        # `model_dump()` completo (nombre de cliente, equipo, tecnologias,
+        # additional_facts con posible presupuesto/condiciones) en texto
+        # plano. `resumen_sin_pii()` da la misma senal de depuracion (hubo
+        # cambio, cuanto crecio) sin exponer el valor real.
         logger.info(
             "session_metadata_updated",
             fuente_activa=session.metadata_source,
-            heuristica=session.project_metadata_heuristica.model_dump(),
-            llm_extractor=session.project_metadata_llm.model_dump(),
+            heuristica=session.project_metadata_heuristica.resumen_sin_pii(),
+            llm_extractor=session.project_metadata_llm.resumen_sin_pii(),
         )
 
         return {
