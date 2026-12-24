@@ -117,6 +117,7 @@ async def estimate_in_session(
             prompt_version=prompt_version,
             validar_formato=validar_formato,
             apply_actor_critic_boss=apply_actor_critic_boss,
+            attachments_chars=len(bloque_adjuntos),
         )
     except SessionExpiredError as exc:
         raise HTTPException(

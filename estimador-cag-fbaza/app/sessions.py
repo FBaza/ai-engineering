@@ -178,6 +178,12 @@ class Session(BaseModel):
     se borra (se conserva intacta para auditoria, mismo criterio que la
     Politica 3) pero generate_session_estimation() se niega a seguir
     conversando en ella - ver SessionExpiredError mas abajo."""
+    total_turns: int = 0
+    """Contador de turnos de PETICION UNICA conversacional (Sesion 6, evento
+    turn_observed), 1-based, que NO se resetea con la ventana deslizante -
+    a diferencia de `len(history.turns)`, que si se trunca. Solo lo
+    incrementa generate_session_estimation() (no generate_tiered_estimation()):
+    el stress test de la Sesion 6 solo ejercita /estimate, no /estimate-tiered."""
 
     def metadata_activa(self) -> ProjectMetadata:
         """La memoria que de verdad alimenta el prompt, segun `metadata_source`."""

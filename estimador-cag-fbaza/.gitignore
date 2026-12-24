@@ -14,3 +14,7 @@ build/
 .idea/
 .vscode/
 *.code-workspace
+
+# Sesion 6 - PDFs sinteticos del stress test: deterministas, los regenera
+# evals/stress/fixtures/build_pdfs.py bajo demanda (ver Paso 3 del enunciado).
+evals/stress/fixtures/*.pdf

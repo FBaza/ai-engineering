@@ -62,6 +62,41 @@ class EstimationRequest(BaseModel):
     )
 
 
+class TurnObservation(BaseModel):
+    """Evento agregado de un turno conversacional (Sesion 6, Bloque 1, D-059).
+
+    Un unico evento con todo lo relevante de una llamada a
+    generate_session_estimation(), en vez de los logs sueltos que ya emitia
+    el sistema (cache_hit, session_metadata_updated...) - pensado para que
+    el runner del stress test (evals/stress/run.py) pueda volcarlo a una
+    fila de CSV de una pasada, sin reconciliar timestamps de logs distintos.
+
+    DOS CAMPOS SIEMPRE EN CERO, A PROPOSITO (no un hueco a rellenar):
+    `anchors_count` y `summary_chars` corresponden a piezas que esta
+    arquitectura nunca implemento (anclas y resumen acumulativo - D-046,
+    aparcadas sin fecha; aqui solo hay ventana deslizante + doble memoria
+    de project_metadata). Se dejan en el evento para que el CSV tenga
+    siempre las mismas columnas que el enunciado pide, pero su valor real
+    es "no aplica", documentado asi en evals/stress/REPORT.md, no un bug.
+    """
+
+    turn_index: int = Field(..., description="1-based, contado dentro de la sesion (Session.total_turns)")
+    session_id: str
+    enriched_transcript_chars: int = Field(..., description="len(transcript + adjuntos concatenados) = len(request.description)")
+    attachments_total_chars: int = Field(0, description="0 si no hay adjuntos en este turno")
+    messages_in_window: int = Field(..., description="len(history.turns) TRAS la compresion de la ventana deslizante")
+    anchors_count: int = Field(0, description="Siempre 0: esta arquitectura no implementa anclas (D-046)")
+    summary_chars: int = Field(0, description="Siempre 0: esta arquitectura no implementa resumen acumulativo (D-046)")
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    cost_usd: float | None = None
+    latency_ms: float | None = None
+    cache_hit_kind: str = Field(
+        "none", description="Siempre 'none' en el flujo de sesion: no usa cache_service.py por diseno (ver README)"
+    )
+    last_resolved_tier: str = Field(..., description="session.tier actual - no hay resolucion automatica en este proyecto, es el valor fijado")
+
+
 class EstimationResponse(BaseModel):
     """Estimacion generada por el LLM, con metadatos de la llamada.
 
@@ -90,4 +125,7 @@ class EstimationResponse(BaseModel):
     fallback_used: bool = Field(False, description="Si se tuvo que usar el proveedor de respaldo")
     actor_critic_boss: ActorCriticBossTrace | None = Field(
         None, description="Presente solo si se pidio apply_actor_critic_boss=True (D-049)"
+    )
+    observation: TurnObservation | None = Field(
+        None, description="Presente solo en el flujo de sesion conversacional (Sesion 6, Bloque 1, D-059)"
     )

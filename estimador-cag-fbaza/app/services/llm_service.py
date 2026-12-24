@@ -23,7 +23,7 @@ from app.config import Settings, get_settings
 from app.logging_config import get_logger
 from app.prompts.loader import render_estimation_prompt, render_tier_prompt
 from app.schemas.actor_critic_boss import ActorCriticBossTrace
-from app.schemas.estimation import EstimationRequest
+from app.schemas.estimation import EstimationRequest, TurnObservation
 from app.schemas.structured_output import OUTPUT_FORMAT_SCHEMAS, instruccion_schema_json
 from app.schemas.tier import TIER_CONFIG, TieredEstimationRequest
 from app.services import llm_wrapper
@@ -275,6 +275,7 @@ def generate_session_estimation(
     validar_formato: bool = False,
     apply_actor_critic_boss: bool = False,
     proveedor_preferido: str | None = None,
+    attachments_chars: int = 0,
 ) -> dict:
     """Estimacion DENTRO de una sesion conversacional (Sesion 5): con memoria e historial.
 
@@ -311,9 +312,18 @@ def generate_session_estimation(
     independiente de `validar_formato` - funciona con o sin schema (ver
     app/services/actor_critic_boss.py). Antes de D-049 solo estaba
     disponible para el flujo de tier; ahora tambien aplica a texto libre.
+
+    `attachments_chars` (Sesion 6, Bloque 1, D-059): longitud en caracteres
+    del bloque de adjuntos YA incluido en `request.description` (el router,
+    app/routers/sessions.py, lo calcula antes de concatenar). Solo alimenta
+    el campo informativo `TurnObservation.attachments_total_chars`; no
+    afecta a la logica de negocio. 0 por defecto (llamadas sin adjuntos).
     """
     if session.archivada:
         raise SessionExpiredError(session.session_id)
+
+    session.total_turns += 1
+    turn_index = session.total_turns
 
     request_id = uuid.uuid4().hex[:8]
     with structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id):
@@ -349,6 +359,20 @@ def generate_session_estimation(
             llm_extractor=session.project_metadata_llm.resumen_sin_pii(),
         )
 
+        observacion = TurnObservation(
+            turn_index=turn_index,
+            session_id=session.session_id,
+            enriched_transcript_chars=len(request.description),
+            attachments_total_chars=attachments_chars,
+            messages_in_window=len(session.history.turns),
+            tokens_in=metadatos["tokens_in"],
+            tokens_out=metadatos["tokens_out"],
+            cost_usd=metadatos["cost_usd"],
+            latency_ms=metadatos["latency_ms"],
+            last_resolved_tier=session.tier.value,
+        )
+        logger.info("turn_observed", **observacion.model_dump())
+
         return {
             "text": texto_mostrado,
             "structured_output": structured_output,
@@ -363,6 +387,7 @@ def generate_session_estimation(
             "latency_ms": metadatos["latency_ms"],
             "fallback_used": metadatos["fallback_used"],
             "cache_hit": False,
+            "observation": observacion,
             "request_id": request_id,
             "actor_critic_boss": acb_trace,
         }
