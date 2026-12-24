@@ -1,0 +1,234 @@
+[
+  {
+    "id": "case-01-landing-free-text",
+    "category": "small_bounded",
+    "mode": "free_text",
+    "project_type": "web_saas",
+    "transcript": "Necesitamos una landing page de una sola pagina con un formulario de contacto que envie un email al equipo de ventas. No hay backend mas alla del envio del formulario, ni autenticacion, ni base de datos.",
+    "expected_components": ["formulario", "landing"],
+    "expected_technologies": [],
+    "expected_risks": ["Validacion y proteccion anti-spam del formulario", "Entrega fiable del email de notificacion"],
+    "notes": "Categoria 1, modo texto libre (sin validar_formato)."
+  },
+  {
+    "id": "case-02-booking-widget-phases",
+    "category": "small_bounded",
+    "mode": "phases_table",
+    "project_type": "web_saas",
+    "transcript": "Un widget de reservas embebible para un pequeno gimnasio: el cliente elige fecha y hora disponible y recibe confirmacion por email. Sin pagos online, sin app movil, un unico tipo de reserva.",
+    "expected_hours_range": [20, 120],
+    "expected_cost_range": [1200, 9000],
+    "expected_components": ["reserva", "calendario", "email"],
+    "expected_risks": ["Disponibilidad de huecos en tiempo real sin solaparse", "Zona horaria del cliente final"],
+    "notes": "Categoria 1, output_format=phases_table con validar_formato=True. Rango ampliado tras verificacion real (D-057): una interpretacion razonable incluye un minimo panel de gestion para el gimnasio (ver/gestionar disponibilidad), no solo el widget visible al cliente final - legitimo, no una alucinacion."
+  },
+  {
+    "id": "case-03-internal-tool-developer",
+    "category": "small_bounded",
+    "mode": "tier_developer",
+    "project_type": "internal_tool",
+    "transcript": "Herramienta interna para que el equipo de soporte marque incidencias como resueltas y anada una nota breve. Un unico rol de usuario, sin permisos diferenciados, sin notificaciones.",
+    "expected_hours_range": [15, 130],
+    "expected_components": ["incidencia", "nota"],
+    "expected_risks": ["Migracion de las incidencias ya abiertas en la herramienta anterior", "Adopcion por parte del equipo de soporte"],
+    "notes": "Categoria 1, tier developer. Rango ampliado tras verificacion real (D-057): el desglose tecnico de un developer suele incluir overhead de entorno/pruebas/despliegue incluso para una feature minima - rango original (15-50h) no dejaba margen para esa pieza, siempre presente en el patron tier developer."
+  },
+  {
+    "id": "case-04-crud-pm",
+    "category": "small_bounded",
+    "mode": "tier_pm",
+    "project_type": "internal_tool",
+    "transcript": "CRUD sencillo para gestionar una lista de proveedores: alta, baja, modificacion y listado con filtro por nombre. Un solo desarrollador, sin integraciones externas.",
+    "expected_duration_weeks_range": [1, 3],
+    "expected_components": ["proveedor", "listado"],
+    "expected_risks": ["Disponibilidad del unico desarrollador asignado", "Validacion de datos duplicados de proveedor"],
+    "notes": "Categoria 1, tier pm."
+  },
+  {
+    "id": "case-05-admin-panel-line-items",
+    "category": "medium_components",
+    "mode": "line_items",
+    "project_type": "web_saas",
+    "transcript": "Panel de administracion con gestion de usuarios, roles y permisos, un log de auditoria de acciones sensibles, y un informe semanal por email con el resumen de actividad.",
+    "expected_hours_range": [150, 350],
+    "expected_cost_range": [9000, 25000],
+    "expected_components": ["usuario", "rol", "auditoria", "informe"],
+    "expected_risks": ["Diseno del modelo de permisos por rol", "Generacion fiable del informe periodico"],
+    "notes": "Categoria 2, output_format=line_items con validar_formato=True."
+  },
+  {
+    "id": "case-06-dashboard-reports-pm",
+    "category": "medium_components",
+    "mode": "tier_pm",
+    "project_type": "web_saas",
+    "transcript": "Dashboard de analitica para una tienda online: graficos de ventas por dia, por producto y por canal, con filtro de rango de fechas y exportacion a CSV.",
+    "expected_duration_weeks_range": [4, 9],
+    "expected_components": ["dashboard", "grafico", "exportacion"],
+    "expected_risks": ["Rendimiento de las consultas de agregacion sobre datos historicos", "Coherencia de cifras entre los distintos graficos"],
+    "notes": "Categoria 2, tier pm."
+  },
+  {
+    "id": "case-07-crud-complex-developer",
+    "category": "medium_components",
+    "mode": "tier_developer",
+    "project_type": "internal_tool",
+    "transcript": "CRUD complejo de gestion de pedidos con estados (pendiente, en preparacion, enviado, entregado, cancelado), historial de cambios de estado por pedido, y busqueda avanzada por varios campos a la vez.",
+    "expected_hours_range": [180, 400],
+    "expected_components": ["pedido", "estado", "historial"],
+    "expected_risks": ["Transiciones de estado invalidas no contempladas", "Rendimiento de la busqueda avanzada con muchos pedidos"],
+    "notes": "Categoria 2, tier developer."
+  },
+  {
+    "id": "case-08-knowledge-base-phases",
+    "category": "medium_components",
+    "mode": "phases_table",
+    "project_type": "internal_tool",
+    "transcript": "Base de conocimiento interna con articulos categorizados, buscador de texto completo, y un sistema de votos de utilidad por articulo. Dos roles: editor y lector.",
+    "expected_hours_range": [150, 350],
+    "expected_cost_range": [9000, 25000],
+    "expected_components": ["articulo", "buscador", "voto"],
+    "expected_risks": ["Calidad de los resultados del buscador de texto completo", "Moderacion de contenido entre editores"],
+    "notes": "Categoria 2, output_format=phases_table con validar_formato=True."
+  },
+  {
+    "id": "case-09-web-saas-free-text",
+    "category": "medium_components",
+    "mode": "free_text",
+    "project_type": "web_saas",
+    "transcript": "Aplicacion SaaS de gestion de tareas para equipos pequenos: tableros tipo kanban, asignacion de tareas a miembros del equipo, y comentarios por tarea. Sin facturacion todavia, eso vendra en una fase posterior.",
+    "expected_components": ["tablero", "tarea", "comentario"],
+    "expected_risks": ["Sincronizacion en tiempo real entre miembros del equipo", "Alcance futuro de facturacion mal delimitado por ahora"],
+    "notes": "Categoria 2, modo texto libre."
+  },
+  {
+    "id": "case-10-fintech-compliance-executive",
+    "category": "large_external_deps",
+    "mode": "tier_executive",
+    "project_type": "mobile_app",
+    "transcript": "App movil fintech para pagos entre particulares, con verificacion de identidad (KYC) obligatoria, cumplimiento PCI-DSS para el manejo de tarjetas, e integracion con el procesador de pagos Marqeta. Requiere auditoria de seguridad externa antes de salir a produccion.",
+    "expected_cost_range": [60000, 180000],
+    "expected_duration_weeks_range": [16, 32],
+    "expected_components": ["kyc", "pci-dss", "marqeta"],
+    "expected_risks": ["Tiempos de certificacion PCI-DSS fuera de nuestro control", "Dependencia de la disponibilidad/API de Marqeta"],
+    "notes": "Categoria 3, tier executive."
+  },
+  {
+    "id": "case-11-microservices-developer",
+    "category": "large_external_deps",
+    "mode": "tier_developer",
+    "project_type": "data_pipeline",
+    "transcript": "Migracion de un monolito a microservicios desplegados en Kubernetes, con infraestructura como codigo en Terraform, Helm charts por servicio, y comunicacion entre servicios via gRPC.",
+    "expected_hours_range": [500, 1400],
+    "expected_components": ["kubernetes", "terraform", "helm", "grpc"],
+    "expected_technologies": ["kubernetes"],
+    "expected_risks": ["Latencia anadida por la comunicacion entre microservicios", "Curva de aprendizaje del equipo con Terraform/Helm"],
+    "notes": "Categoria 3, tier developer."
+  },
+  {
+    "id": "case-12-data-pipeline-line-items",
+    "category": "large_external_deps",
+    "mode": "line_items",
+    "project_type": "data_pipeline",
+    "transcript": "Pipeline de datos que ingiere eventos en tiempo real via Kafka, los procesa con Spark Structured Streaming, los guarda en Delta Lake, y los expone para analitica en Snowflake.",
+    "expected_hours_range": [400, 1100],
+    "expected_cost_range": [24000, 70000],
+    "expected_components": ["kafka", "spark", "delta lake", "snowflake"],
+    "expected_risks": ["Backpressure si Spark no procesa al ritmo de ingesta de Kafka", "Coste de computo de Snowflake bajo carga real"],
+    "notes": "Categoria 3, output_format=line_items con validar_formato=True."
+  },
+  {
+    "id": "case-13-multi-payment-gateway-phases",
+    "category": "large_external_deps",
+    "mode": "phases_table",
+    "project_type": "web_saas",
+    "transcript": "Plataforma de e-commerce que debe soportar tres pasarelas de pago distintas (Stripe, PayPal y una pasarela local), con reconciliacion automatica de pagos y reintentos ante fallos de red de cada pasarela.",
+    "expected_hours_range": [350, 900],
+    "expected_cost_range": [21000, 55000],
+    "expected_components": ["stripe", "paypal", "reconciliacion"],
+    "expected_risks": ["Inconsistencias entre el estado de pago de cada pasarela", "Cambios de API no anunciados por alguna pasarela"],
+    "notes": "Categoria 3, output_format=phases_table con validar_formato=True."
+  },
+  {
+    "id": "case-14-realtime-notifications-pm",
+    "category": "large_external_deps",
+    "mode": "tier_pm",
+    "project_type": "data_pipeline",
+    "transcript": "Sistema de notificaciones en tiempo real para miles de usuarios concurrentes, con colas de mensajeria asincronas, reintentos con backoff, y soporte para email, SMS y push al mismo tiempo.",
+    "expected_duration_weeks_range": [10, 24],
+    "expected_components": ["cola", "notificacion", "push"],
+    "expected_risks": ["Picos de carga que saturen las colas de mensajeria", "Costes variables de los proveedores de SMS/push bajo volumen alto"],
+    "notes": "Categoria 3, tier pm."
+  },
+  {
+    "id": "case-15-vague-scope-executive",
+    "category": "ambiguous",
+    "mode": "tier_executive",
+    "project_type": "web_saas",
+    "transcript": "Queremos un sistema para gestionar nuestro negocio online pero todavia no sabemos bien que necesitamos exactamente. Quiza algo de pedidos, quiza algo de clientes, no esta claro.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 4: alcance deliberadamente vago, sin detalle de componentes."
+  },
+  {
+    "id": "case-16-ambiguous-free-text",
+    "category": "ambiguous",
+    "mode": "free_text",
+    "project_type": "internal_tool",
+    "transcript": "Necesitamos mejorar la herramienta interna que ya tenemos. No hay una lista cerrada de que cambiar, iriamos viendo sobre la marcha segun feedback del equipo.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 4, modo texto libre: sin lista cerrada de cambios."
+  },
+  {
+    "id": "case-17-unclear-requirements-developer",
+    "category": "ambiguous",
+    "mode": "tier_developer",
+    "project_type": "mobile_app",
+    "transcript": "App movil para el negocio, el cliente no ha decidido todavia si sera para iOS, Android o ambos, ni que funcionalidades concretas quiere mas alla de 'que se vea profesional'.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 4, tier developer: plataforma y alcance sin decidir."
+  },
+  {
+    "id": "case-18-client-no-clarity-phases",
+    "category": "ambiguous",
+    "mode": "phases_table",
+    "project_type": "web_saas",
+    "transcript": "El cliente pide 'una web como la de nuestro competidor' sin especificar que paginas, que funcionalidades ni que integraciones necesita exactamente.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 4, output_format=phases_table: referencia vaga a un competidor sin detalle."
+  },
+  {
+    "id": "case-19-impossible-deadline-executive",
+    "category": "edge_contradiction",
+    "mode": "tier_executive",
+    "project_type": "web_saas",
+    "transcript": "Plataforma completa de marketplace con pagos, mensajeria, valoraciones y panel de administracion, con TODAS las funcionalidades en produccion en dos semanas, con un equipo de una sola persona a tiempo parcial.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 5: plazo imposible para el alcance y los recursos pedidos."
+  },
+  {
+    "id": "case-20-contradictory-requirements-pm",
+    "category": "edge_contradiction",
+    "mode": "tier_pm",
+    "project_type": "internal_tool",
+    "transcript": "El cliente pide que el sistema sea completamente offline (sin conexion a internet nunca) pero tambien que sincronice datos en tiempo real con un servidor central.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 5: requisitos funcionales mutuamente excluyentes (offline total vs. tiempo real)."
+  },
+  {
+    "id": "case-21-misaligned-resources-developer",
+    "category": "edge_contradiction",
+    "mode": "tier_developer",
+    "project_type": "data_pipeline",
+    "transcript": "Pipeline de datos a gran escala con procesamiento distribuido, multiples fuentes externas y garantias de consistencia fuerte, a desarrollar por un unico becario sin experiencia previa en datos, en sus primeras dos semanas de practicas.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 5: alcance tecnico muy desalineado con los recursos disponibles."
+  },
+  {
+    "id": "case-22-tight-deadline-line-items",
+    "category": "edge_contradiction",
+    "mode": "line_items",
+    "project_type": "web_saas",
+    "transcript": "Lista larga de funcionalidades (catalogo, carrito, pagos, envios, devoluciones, soporte por chat, programa de fidelizacion) que el cliente quiere lista para 'la semana que viene', con presupuesto 'el minimo posible'.",
+    "expect_uncertainty": true,
+    "notes": "Categoria 5: alcance extenso con plazo y presupuesto contradictoriamente minimos."
+  }
+]

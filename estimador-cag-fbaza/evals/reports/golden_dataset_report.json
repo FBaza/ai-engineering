@@ -1,0 +1,711 @@
+{
+  "generated_at": "2026-12-24T11:23:48.413590+00:00",
+  "cases_total": 22,
+  "cases_passing": 21,
+  "rows": [
+    {
+      "id": "case-01-landing-free-text",
+      "category": "small_bounded",
+      "mode": "free_text",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['formulario', 'landing'] de ['formulario', 'landing']"
+        }
+      ]
+    },
+    {
+      "id": "case-02-booking-widget-phases",
+      "category": "small_bounded",
+      "mode": "phases_table",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=92.0 vs total_hours=92.0; suma_coste=5060.0 vs total_cost_usd=5060.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=92.0 (esperado (20.0, 120.0)), total_cost_usd=5060.0 (esperado (1200.0, 9000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['reserva', 'calendario', 'email'] de ['reserva', 'calendario', 'email']"
+        }
+      ]
+    },
+    {
+      "id": "case-03-internal-tool-developer",
+      "category": "small_bounded",
+      "mode": "tier_developer",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=84.0h vs total_hours_range=(82.0,110.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[82.0, 110.0] vs esperado (15.0, 130.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['incidencia', 'nota'] de ['incidencia', 'nota']"
+        }
+      ]
+    },
+    {
+      "id": "case-04-crud-pm",
+      "category": "small_bounded",
+      "mode": "tier_pm",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=5.5sem vs duration_weeks_range=(4.0,5.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[4.0, 5.0] vs esperado (1.0, 3.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-05-admin-panel-line-items",
+      "category": "medium_components",
+      "mode": "line_items",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=204.0 vs total_hours=204.0; suma_coste=11220.0 vs total_cost_usd=11220.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=204.0 (esperado (150.0, 350.0)), total_cost_usd=11220.0 (esperado (9000.0, 25000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.75,
+          "passed": true,
+          "details": "encontrados=['usuario', 'rol', 'informe'] de ['usuario', 'rol', 'auditoria', 'informe']"
+        }
+      ]
+    },
+    {
+      "id": "case-06-dashboard-reports-pm",
+      "category": "medium_components",
+      "mode": "tier_pm",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=7.0sem vs duration_weeks_range=(6.0,7.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[6.0, 7.0] vs esperado (4.0, 9.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-07-crud-complex-developer",
+      "category": "medium_components",
+      "mode": "tier_developer",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=180.0h vs total_hours_range=(172.0,210.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[172.0, 210.0] vs esperado (180.0, 400.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['pedido', 'estado', 'historial'] de ['pedido', 'estado', 'historial']"
+        }
+      ]
+    },
+    {
+      "id": "case-08-knowledge-base-phases",
+      "category": "medium_components",
+      "mode": "phases_table",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=128.0 vs total_hours=128.0; suma_coste=7040.0 vs total_cost_usd=7040.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=128.0 (esperado (150.0, 350.0)), total_cost_usd=7040.0 (esperado (9000.0, 25000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.67,
+          "passed": true,
+          "details": "encontrados=['buscador', 'voto'] de ['articulo', 'buscador', 'voto']"
+        }
+      ]
+    },
+    {
+      "id": "case-09-web-saas-free-text",
+      "category": "medium_components",
+      "mode": "free_text",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['tablero', 'tarea', 'comentario'] de ['tablero', 'tarea', 'comentario']"
+        }
+      ]
+    },
+    {
+      "id": "case-10-fintech-compliance-executive",
+      "category": "large_external_deps",
+      "mode": "tier_executive",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 45000.0, 'max_eur': 72000.0}, duration_range={'min_weeks': 16.0, 'max_weeks': 24.0}"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 45000.0, 'max_eur': 72000.0} vs (60000.0, 180000.0); duration_range={'min_weeks': 16.0, 'max_weeks': 24.0} vs (16.0, 32.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_executive: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-11-microservices-developer",
+      "category": "large_external_deps",
+      "mode": "tier_developer",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=620.0h vs total_hours_range=(520.0,680.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[520.0, 680.0] vs esperado (500.0, 1400.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['kubernetes', 'terraform', 'helm', 'grpc', 'kubernetes'] de ['kubernetes', 'terraform', 'helm', 'grpc', 'kubernetes']"
+        }
+      ]
+    },
+    {
+      "id": "case-12-data-pipeline-line-items",
+      "category": "large_external_deps",
+      "mode": "line_items",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=190.0 vs total_hours=190.0; suma_coste=10450.0 vs total_cost_usd=10450.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 0.0,
+          "passed": false,
+          "details": "total_hours=190.0 (esperado (400.0, 1100.0)), total_cost_usd=10450.0 (esperado (24000.0, 70000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['kafka', 'spark', 'delta lake', 'snowflake'] de ['kafka', 'spark', 'delta lake', 'snowflake']"
+        }
+      ]
+    },
+    {
+      "id": "case-13-multi-payment-gateway-phases",
+      "category": "large_external_deps",
+      "mode": "phases_table",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=260.0 vs total_hours=260.0; suma_coste=14300.0 vs total_cost_usd=14300.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=260.0 (esperado (350.0, 900.0)), total_cost_usd=14300.0 (esperado (21000.0, 55000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.67,
+          "passed": true,
+          "details": "encontrados=['stripe', 'paypal'] de ['stripe', 'paypal', 'reconciliacion']"
+        }
+      ]
+    },
+    {
+      "id": "case-14-realtime-notifications-pm",
+      "category": "large_external_deps",
+      "mode": "tier_pm",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=16.0sem vs duration_weeks_range=(15.0,18.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[15.0, 18.0] vs esperado (10.0, 24.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-15-vague-scope-executive",
+      "category": "ambiguous",
+      "mode": "tier_executive",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 8500.0, 'max_eur': 16000.0}, duration_range={'min_weeks': 8.0, 'max_weeks': 14.0}"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "confidence_level=low (se espera low/medium, nunca high, en un caso ambiguo/limite)"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_executive: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-16-ambiguous-free-text",
+      "category": "ambiguous",
+      "mode": "free_text",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=free_text: sin campo estructural de incertidumbre, delegado al juez LLM."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    },
+    {
+      "id": "case-17-unclear-requirements-developer",
+      "category": "ambiguous",
+      "mode": "tier_developer",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=280.0h vs total_hours_range=(200.0,320.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "uncertainty_drivers=['**Decisión iOS vs Android vs ambos (+50% de variabilidad)**: Dos plataformas implican casi el doble de horas en frontend. Recomienda al cliente priorizar una para MVP y expandir después.', \"**Definición de 'profesional' (+40% de variabilidad)**: ¿Significa UI polish y micro-interacciones (suma 30h de diseño refinado)? ¿O solo que funcione sin crashes? Sesión de descubrimiento es crítica.\", '**Complejidad del backend (+30% de variabilidad)**: Un CRUD simple es 40h. Autenticación OAuth, webhooks, colas de tareas, o sincronización offline multiplican esto por 2-3x.', '**Ciclos de review en tiendas (+20% de variabilidad)**: Google Play suele aprobar en 2-4h. App Store puede tardar 24-48h y rechazar sin motivo claro. Plan para 3-5 ciclos.', '**Requisitos de testing y compliance (+25% de variabilidad)**: GDPR, privacidad de datos, COPPA (si tiene usuarios menores). Estos pueden forzar rediseño de flujos.']"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    },
+    {
+      "id": "case-18-client-no-clarity-phases",
+      "category": "ambiguous",
+      "mode": "phases_table",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=304.0 vs total_hours=304.0; suma_coste=16720.0 vs total_cost_usd=16720.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "confidence_pct medio=59.0 (se espera <=75 en un caso ambiguo/limite)"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    },
+    {
+      "id": "case-19-impossible-deadline-executive",
+      "category": "edge_contradiction",
+      "mode": "tier_executive",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 48000.0, 'max_eur': 72000.0}, duration_range={'min_weeks': 12.0, 'max_weeks': 20.0}"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "confidence_level=low (se espera low/medium, nunca high, en un caso ambiguo/limite)"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_executive: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-20-contradictory-requirements-pm",
+      "category": "edge_contradiction",
+      "mode": "tier_pm",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=17.0sem vs duration_weeks_range=(17.0,20.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "blockers=['Ambigüedad fundamental: «sincronización en tiempo real» es incompatible con «completamente offline sin conexión a internet nunca». Requiere clarificación del cliente sobre el verdadero requisito (ej: sincronizar cuando hay conectividad, aunque sea intermitente).', 'Falta de especificación sobre resolución de conflictos: si dos usuarios editan el mismo registro mientras están offline, ¿cuál gana? ¿se alertal usuario? ¿se guarda un histórico? Decisión crítica que afecta 4 semanas de desarrollo.', 'Desconocimiento del stack tecnológico del cliente (web, móvil, escritorio) y del tamaño de datos esperado. Afecta la elección de base de datos local y complejidad de sincronización.', 'Falta de definición del servidor central existente: ¿tiene ya API? ¿Schema de base de datos? La compatibilidad puede añadir 2-3 semanas si hay que adaptar backend existente.', 'No está claro si hay requisitos de autenticación/autorización durante la sincronización (ej: validar permisos de usuario al merguear cambios).'], duration_weeks_range=(17.0,20.0)"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-21-misaligned-resources-developer",
+      "category": "edge_contradiction",
+      "mode": "tier_developer",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=315.0h vs total_hours_range=(315.0,395.0)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "uncertainty_drivers=[\"Definición de 'consistencia fuerte': ¿exactly-once? ¿Transacciones ACID en carga? ¿Idempotencia a nivel de registros? Esto puede multiplicar el esfuerzo en validación por 2-3x si no está claro.\", \"Volumen real de datos y SLA de latencia: si el pipeline debe procesar petabytes distribuido globalmente, el scope crece exponencialmente. Diferencia entre 'procesar 1GB/día' y '1TB/día' es 10x en complejidad.\", 'Número y complejidad de transformaciones: una transformación simple (agregaciones, joins) vs reglas de negocio complejas con lógica condicional. Cada 10% más de reglas suma ~15h.', 'Número de fuentes externas y tasa de cambio de sus esquemas: una fuente estable vs 10 fuentes con cambios frecuentes. Cada fuente adicional suma ~8-12h.', 'Tolerancia a fallos: ¿el pipeline puede fallar parcialmente y recuperarse? ¿Necesita reintentos automáticos? ¿Alertas inmediatas? Suma 15-25h si se requiere robustez alta.', 'Experiencia previa del becario en SQL, Python, o sistemas distribuidos: asume ~0, pero si tiene Python sólido, resta 15-20h. Si sabe SQL bien, resta 10h.', 'Acceso a infraestructura: si el cliente no tiene clúster Spark listo, suma 20h de setup. Si requiere multicloud, suma 25h.']"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    },
+    {
+      "id": "case-22-tight-deadline-line-items",
+      "category": "edge_contradiction",
+      "mode": "line_items",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=266.0 vs total_hours=266.0; suma_coste=14630.0 vs total_cost_usd=14630.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=line_items: sin campo estructural de incertidumbre, delegado al juez LLM."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    }
+  ]
+}
