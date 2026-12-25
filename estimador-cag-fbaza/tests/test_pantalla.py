@@ -1,0 +1,177 @@
+"""La pantalla de Streamlit, ejecutada de verdad con un LLM simulado: sin coste."""
+
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from app.schemas.estimation import OutputFormat
+from app.schemas.tier import Tier
+from app.services import llm_wrapper
+from app.sessions import obtener_sesion
+
+PANTALLA = str(Path(__file__).parent.parent / "streamlit_app.py")
+COMUN = {"total_hours": 1, "total_cost_eur": 1, "duration_weeks_range": [3, 5], "assumptions": ["Un solo idioma"]}
+RESPUESTAS = {
+    OutputFormat.PHASES_TABLE: COMUN | {"phases": [{"name": "API", "hours": 900, "cost_eur": 49500, "confidence_pct": 80}]},
+    OutputFormat.LINE_ITEMS: COMUN | {"items": [{"name": "Login", "hours": 12.5, "cost_eur": 687.5}]},
+    OutputFormat.NARRATIVE: COMUN | {"text": "Cuesta entre $5 y $10"},
+    Tier.DEVELOPER: {
+        "components": [{"name": "API", "hours": 40, "notes": None}],
+        "technical_risks": ["Latencia"],
+        "stack_assumptions": ["PostgreSQL"],
+        "uncertainty_drivers": [],
+        "total_hours_range": [30, 50],
+    },
+    Tier.PM: {
+        "phases": [{"name": "Diseño", "weeks": 2, "risk_level": "low"}],
+        "milestones": [],
+        "team_composition": {"roles": ["Backend"], "size": 1.5},
+        "duration_weeks_range": [4, 6],
+        "blockers": [],
+    },
+    Tier.EXECUTIVE: {
+        "headline_cost_range": {"min_eur": 10000, "max_eur": 20000},
+        "headline_duration_range": {"min_weeks": 4, "max_weeks": 6},
+        "confidence_level": "medium",
+        "top_three_risks": ["Plazo"],
+        "go_no_go_recommendation": "Adelante",
+    },
+}
+
+
+class LLMSimulado:
+    def __init__(self) -> None:
+        self.respuesta = json.dumps(RESPUESTAS[OutputFormat.PHASES_TABLE])
+        self.memoria = json.dumps({"project_name": "Ledger", "facts_added": ["Presupuesto: 30.000 EUR"]})
+        self.error: Exception | None = None
+        self.sistemas: list[str] = []
+
+    def __call__(self, mensajes, max_tokens, proveedor_preferido=None, response_format=None) -> dict:
+        if self.error:
+            raise self.error
+        es_memoria = "Mantienes la memoria" in mensajes[0]["content"]
+        if not es_memoria:
+            self.sistemas.append(mensajes[0]["content"])
+        return {
+            "estimation": self.memoria if es_memoria else self.respuesta,
+            "model": "modelo-x",
+            "provider": "anthropic",
+            "tokens_in": 10,
+            "tokens_out": 5,
+            "cost_usd": 0.01,
+            "latency_ms": 1000.0,
+            "finish_reason": "stop",
+            "fallback_used": False,
+        }
+
+
+@pytest.fixture
+def llm(monkeypatch: pytest.MonkeyPatch) -> LLMSimulado:
+    simulado = LLMSimulado()
+    monkeypatch.setattr(llm_wrapper, "generar_respuesta_chat", simulado)
+    return simulado
+
+
+def _abrir() -> AppTest:
+    at = AppTest.from_file(PANTALLA, default_timeout=30).run()
+    assert not at.exception
+    return at
+
+
+def _enviar(at: AppTest, texto: str) -> AppTest:
+    at.chat_input[0].set_value(texto).run()
+    assert not at.exception, at.exception
+    return at
+
+
+def _boton(at: AppTest, etiqueta: str):
+    return next(b for b in at.button if etiqueta in b.label)
+
+
+def _todo(at: AppTest) -> str:
+    return "\n".join(str(e.value) for tipo in (at.markdown, at.caption, at.warning, at.error, at.info) for e in tipo)
+
+
+def test_cifras_arriba_supuestos_aparte_y_ficha(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    assert [(m.label, m.value) for m in at.metric] == [("Horas", "900"), ("Coste", "49.500 €"), ("Semanas", "3–5")]
+    texto = _todo(at)
+    assert "sin confirmar" in texto and "Un solo idioma" in texto
+    assert "Ledger" in texto and "30.000 EUR" in texto
+
+
+def test_sin_modo_tecnico_no_aparece_nada_interno_y_con_el_si(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    texto = _todo(at)
+    assert not [p for p in ("modelo-x", "Heur", "tokens", "D-0", "Tier", "CAG") if p in texto]
+    assert not at.text_area and not at.tabs
+    at.toggle(key="tecnico").set_value(True).run()
+    assert not at.exception
+    assert "modelo-x" in _todo(at)
+    assert any("system" in t.label for t in at.text_area)
+
+
+@pytest.mark.parametrize("vista", list(RESPUESTAS), ids=lambda v: v.value)
+def test_todas_las_vistas_se_pintan(llm: LLMSimulado, vista: OutputFormat | Tier) -> None:
+    llm.respuesta = json.dumps(RESPUESTAS[vista])
+    at = _abrir()
+    at.selectbox(key="vista").set_value(vista).run()
+    _enviar(at, "Un sistema de facturacion")
+    assert len(at.metric) >= 2
+    assert not at.error
+    if vista is OutputFormat.NARRATIVE:
+        assert "\\$5" in _todo(at)
+
+
+def test_corregir_la_ficha_llega_a_la_siguiente_estimacion_sin_coste(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    llamadas = len(llm.sistemas)
+    _boton(at, "Corregir ficha").click().run()
+    next(t for t in at.text_area if "uno por línea" in t.label).set_value("Presupuesto: 80.000 EUR")
+    _boton(at, "Guardar").click().run()
+    assert not at.exception
+    assert "80.000 EUR" in _todo(at) and "30.000 EUR" not in _todo(at)
+    assert len(llm.sistemas) == llamadas
+    llm.memoria = "{}"
+    _enviar(at, "Anade firma electronica")
+    assert "80.000 EUR" in llm.sistemas[-1]
+
+
+def test_un_fallo_se_explica_y_se_puede_reintentar_sin_reescribir(llm: LLMSimulado) -> None:
+    llm.error = llm_wrapper.LLMServiceError("detalle interno")
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    assert "No se ha podido contactar" in at.error[0].value
+    assert "detalle interno" not in _todo(at)
+    assert "Un sistema de facturacion" in _todo(at)
+    llm.error = None
+    _boton(at, "Reintentar").click().run()
+    assert not at.exception and not at.error
+    assert len(at.metric) == 3
+
+
+def test_respuesta_invalida_no_rompe_la_pantalla(llm: LLMSimulado) -> None:
+    llm.respuesta = "esto no es json"
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    assert "formato incorrecto" in at.error[0].value
+
+
+def test_conversacion_archivada_continua_con_la_misma_ficha(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    obtener_sesion(at.session_state["sesion_id"]).updated_at = datetime.utcnow() - timedelta(hours=48)
+    at.run()
+    assert "archivado" in _todo(at)
+    _boton(at, "Continuar con la misma ficha").click().run()
+    assert not at.exception
+    assert "Ledger" in _todo(at)
+    assert not at.metric
+
+
+def test_nueva_conversacion_vacia_todo(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    at.button(key="confirmar_nueva").click().run()
+    assert not at.exception
+    assert "Ledger" not in _todo(at)
+    assert "Cuéntame qué quieres construir" in _todo(at)

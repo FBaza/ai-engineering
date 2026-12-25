@@ -65,6 +65,8 @@ estimador-cag-fbaza/
 ├── tests/
 │   ├── conftest.py                              # vuelca el reporte del golden dataset al terminar pytest
 │   ├── prompts/test_estimation_v1.py             # tests de plantillas (sin llamar al LLM)
+│   ├── test_pantalla.py                          # pantalla de Streamlit (LLM simulado)
+│   ├── test_seguridad.py                         # acceso, ritmo, borrado (LLM simulado)
 │   ├── test_mejoras_v2.py                        # regresiones de la version 2 (LLM simulado, sin coste)
 │   ├── test_sessions_heuristica.py               # tests de actualizar_metadata_heuristica() (sin llamar al LLM)
 │   ├── test_sessions.py                          # [integration] flujo conversacional (memoria, adjuntos, TTL)
@@ -111,7 +113,7 @@ uv sync
    docker compose up -d
    docker compose ps   # debe mostrar "estimador-cag-redis" como Up
    ```
-3. **Arrancar el formulario**:
+3. **Arrancar la pantalla**:
    ```bash
    uv run streamlit run streamlit_app.py
    ```
@@ -128,6 +130,19 @@ uv sync
 - `docker compose down` para parar Redis (anade `-v` si ademas quieres borrar el cache
   guardado en el volumen).
 - Cerrar Docker Desktop si quieres liberar recursos (para tambien la VM de WSL2).
+
+## Seguridad
+
+- **Acceso**: con `API_ACCESS_KEY`, la API exige la cabecera `X-API-Key`. Es obligatoria con
+  `APP_ENV=production`, que además oculta `/docs`. Es una clave compartida: no distingue usuarios.
+- **Ritmo**: `RATE_LIMIT_PER_MINUTE` (30 por IP; error 429). Se cuenta en cada proceso.
+- **Datos**: `DELETE /api/v1/sessions/{id}` borra historial y memoria. Las sesiones se
+  eliminan solas tras `SESSION_RETENTION_HOURS` (168) sin uso. La caché de `/estimate` guarda
+  respuestas sin cifrar hasta que caducan, y Redis solo escucha en este equipo.
+- **La pantalla de Streamlit no pide clave**: es para uso local. No la expongas a internet.
+
+En cada `push`, GitHub Actions ejecuta las pruebas sin LLM real y busca dependencias
+vulnerables (`.github/workflows/estimador-cag.yml`). Usa una clave falsa, así que no gasta.
 
 ## Ejecutar los tests
 
@@ -197,7 +212,7 @@ Ver `transcripcion_ejemplo.md` para otro ejemplo de body de entrada.
 
 ## Notas de arquitectura
 
-- `streamlit_app.py` es la cara visible (formulario, Sesion 4); `app/main.py` expone
+- `streamlit_app.py` es la pantalla: conversación y ficha del proyecto; `app/main.py` expone
   la misma logica por HTTP (Sesion 2). Los dos llaman a las mismas funciones de
   `app/services/` y `app/prompts/`, sin duplicar logica.
 - `routers/` solo valida y delega: no construye prompts ni llama al LLM directamente.
@@ -218,10 +233,9 @@ Ver `transcripcion_ejemplo.md` para otro ejemplo de body de entrada.
 
 ## Sesión 5: conversaciones con memoria y adjuntos
 
-Pestaña nueva en Streamlit (**💬 Conversación con memoria**) y endpoints nuevos en
-FastAPI (`POST /api/v1/sessions`, `POST /api/v1/sessions/{session_id}/estimate`) que
-añaden estado conversacional sobre el `estimator` de la Sesión 4, sin tocar el flujo
-de petición única (pestaña **📝 Petición única**, sigue igual).
+Endpoints en FastAPI (`POST /api/v1/sessions`, `POST /api/v1/sessions/{session_id}/estimate`)
+que añaden estado conversacional sobre el `estimator` de la Sesión 4. La pantalla usa
+siempre este flujo; la petición única sigue disponible en la API (`/api/v1/estimate`).
 
 ### Qué se construyó
 
@@ -285,14 +299,14 @@ una heurística (regex + vocabulario, coste cero) o una segunda llamada al LLM (
 robusta, con coste y latencia extra). En vez de elegir una, `Session`
 (`app/sessions.py`) mantiene **las dos a la vez** —
 `project_metadata_heuristica` y `project_metadata_llm` — actualizadas **en cada
-turno, sin excepción**, para poder compararlas en vivo (panel de Streamlit, las dos
-visibles siempre). `metadata_source` decide cuál de las dos alimenta de verdad el
+turno, sin excepción**, para poder compararlas (en la pantalla, con el **Modo técnico**).
+La del LLM es la activa por defecto y la que se edita en la ficha. `metadata_source` decide cuál de las dos alimenta de verdad el
 `<project_metadata>` que ve el LLM al generar la estimación (la otra sigue
 calculándose, solo que no influye — es la memoria "sombra"); se puede cambiar en
 cualquier turno sin perder lo acumulado por la otra vía, precisamente porque las dos
-están siempre activas. Implicación de coste: **la pestaña de conversación hace
+están siempre activas. Implicación de coste: **la conversación hace
 siempre 2 llamadas al LLM por turno** (la estimación + la extracción), con o sin
-intención de comparar — aviso visible en la UI.
+intención de comparar.
 
 **`actualizar_metadata_heuristica()`** (regex + `TECNOLOGIAS_CONOCIDAS`, vocabulario
 cerrado): detecta nombre, equipo, alcance (`agreed_scope`, corregido — antes el campo
@@ -332,7 +346,7 @@ de la sesión activa. El cache sigue aplicando normalmente al flujo de petición
 
 ### Decisión: sin streaming en el flujo de sesión
 
-El flujo de petición única sigue usando streaming (`st.write_stream`); el flujo de
+El flujo de petición única admite streaming (`/api/v1/estimate/stream`); el flujo de
 sesión usa `generate_session_estimation()` sin streaming, por alcance — el enunciado
 no lo pide para este endpoint y añadir streaming al historial multi-turno (con
 reconstrucción de `request_id`/metadatos igual que en `generate_estimation_streaming`)
@@ -355,8 +369,8 @@ clase (D-046):
   Critic y Boss son genéricos (no un schema por tier), acotados a
   `ACTOR_CRITIC_MAX_ITERATIONS=2`, con traza transparente (iteraciones usadas, quién
   aceptó, issues por iteración) expuesta en la respuesta de la API y en Streamlit.
-- Desde D-049, los dos ejes viven dentro de **"💬 Conversación con memoria"** (no en
-  una pestaña aparte), junto con `validar_formato` (structured output revivido de
+- En la pantalla, los tiers aparecen en «Cómo lo quieres ver» y Actor-Critic-Boss como
+  «Revisar la estimación antes de mostrarla», junto con `validar_formato` (structured output revivido de
   D-041/D-042 — ver `app/services/structured_generation.py`).
 
 Detalle completo de diseño (presupuesto de tokens, reintentos ante truncamiento,
@@ -365,8 +379,8 @@ curso (D-047 a D-049).
 
 ### Probar el flujo de sesión
 
-Vía Streamlit: pestaña "💬 Conversación con memoria" — escribe un mensaje, adjunta
-opcionalmente un PDF/Word, revisa el panel "🧠 Memoria del proyecto" tras cada turno.
+Vía Streamlit: escribe un mensaje, adjunta si quieres un PDF o Word, y revisa o corrige
+la «Ficha del proyecto» tras cada respuesta.
 
 Vía HTTP:
 ```bash
