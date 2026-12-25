@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     # antiguos. El project_metadata (ver app/sessions.py) sobrevive al
     # truncado porque vive en una estructura aparte.
     MAX_CONVERSATION_TURNS: int = 6
+    # Acotar mensajes no acota contexto: con respuestas largas, 6 turnos pueden
+    # ocupar 17.000 tokens (piloto del stress test, D-064). Se aplican los dos limites.
+    MAX_HISTORY_TOKENS: int = 2500
+
+    MAX_ATTACHMENT_CHARS: int = 60_000
+    MAX_ATTACHMENT_MB: int = 10
+
+    # Sin limite, una llamada colgada ocuparia un hilo del servidor indefinidamente.
+    LLM_TIMEOUT_SECONDS: int = 90
 
     # Politica 2 de "cuando olvidar" (ver la leccion de memoria, Sesion 5):
     # una sesion sin actividad durante este tiempo se considera archivada.

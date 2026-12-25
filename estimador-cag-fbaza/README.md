@@ -53,7 +53,8 @@ estimador-cag-fbaza/
 │       ├── loader.py                 # render_estimation_prompt()/render_tier_prompt() -> (system, user)
 │       ├── estimation/
 │       │   ├── v1/                   # system.j2 (delimitadores XML) + user.j2 + examples.j2
-│       │   └── v2/                   # variacion deliberada: mismos prompts, delimitadores Markdown
+│       │   ├── v2/                   # variacion deliberada: mismos prompts, delimitadores Markdown
+│       │   └── v3/                   # por defecto: v1 + limite de extension y tecnologias descartadas
 │       └── tier/                     # developer.j2/pm.j2/executive.j2 (reutilizan examples.j2/user.j2 de v1)
 ├── evals/                            # Fase 0: framework de evals propio (D-055/D-056/D-057)
 │   ├── dataset.py                    # golden_dataset.json: 22 casos, 5 categorias x 6 superficies de salida
@@ -64,6 +65,7 @@ estimador-cag-fbaza/
 ├── tests/
 │   ├── conftest.py                              # vuelca el reporte del golden dataset al terminar pytest
 │   ├── prompts/test_estimation_v1.py             # tests de plantillas (sin llamar al LLM)
+│   ├── test_mejoras_v2.py                        # regresiones de la version 2 (LLM simulado, sin coste)
 │   ├── test_sessions_heuristica.py               # tests de actualizar_metadata_heuristica() (sin llamar al LLM)
 │   ├── test_sessions.py                          # [integration] flujo conversacional (memoria, adjuntos, TTL)
 │   ├── test_tier.py                              # [integration] patron tier
@@ -234,6 +236,22 @@ de petición única (pestaña **📝 Petición única**, sigue igual).
 - **Sesiones en memoria del proceso** (sin BBDD ni Redis): deliberadamente simple,
   no sobrevive a un reinicio del servicio — decisión explícita de la propia lección,
   no una limitación de tiempo.
+
+### Límites de la conversación (versión 2, tras el stress test)
+
+| Límite | Variable | Qué pasa al superarlo |
+|---|---|---|
+| 6 turnos y 2.500 tokens de historial | `MAX_CONVERSATION_TURNS`, `MAX_HISTORY_TOKENS` | Se descartan los turnos más antiguos; el último se conserva siempre |
+| 60.000 caracteres de adjuntos | `MAX_ATTACHMENT_CHARS` | Se lee solo el principio y se avisa (`attachments_truncated`) |
+| 10 MB por adjunto | `MAX_ATTACHMENT_MB` | Error 422 |
+| Un turno a la vez por sesión | — | Error 409 |
+| 90 s por llamada al LLM | `LLM_TIMEOUT_SECONDS` | Se prueba el otro proveedor |
+
+Lo que dice el usuario prevalece sobre lo que propone el asistente en las dos
+memorias, y puede corregir un dato ya fijado. Si la memoria LLM no se puede
+actualizar en un turno, la interfaz lo avisa. Un adjunto grande solo permanece en
+el historial un turno más; después quedan los hechos extraídos de sus primeros
+6.000 caracteres.
 
 ### Decisión: Camino B (extracción local) para adjuntos, no Camino A (multimodal)
 

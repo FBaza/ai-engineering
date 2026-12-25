@@ -30,6 +30,10 @@ _TIER_PROMPTS_DIR = Path(__file__).parent / "tier"
 _TIER_SHARED_DIR = _PROMPTS_DIR / "v1"  # reutiliza examples.j2 y user.j2 de v1 (ver _entorno_tier())
 
 
+def versiones_disponibles() -> list[str]:
+    return sorted(p.name for p in _PROMPTS_DIR.iterdir() if p.is_dir())
+
+
 @lru_cache
 def _entorno(version: str) -> Environment:
     """Un Environment de Jinja2 por version de prompt, creado una sola vez.
@@ -44,8 +48,9 @@ def _entorno(version: str) -> Environment:
     de escribir un hueco en blanco en el prompt sin que nadie lo note.
     """
     carpeta_version = _PROMPTS_DIR / version
-    if not carpeta_version.is_dir():
-        raise ValueError(f"No existe la version de prompt '{version}' en {_PROMPTS_DIR}")
+    # Lista cerrada, no is_dir(): la version llega del cliente y '..' tambien es una carpeta.
+    if version not in versiones_disponibles():
+        raise ValueError(f"No existe esa version de prompt. Disponibles: {', '.join(versiones_disponibles())}")
     return Environment(
         loader=FileSystemLoader(str(carpeta_version)),
         trim_blocks=True,

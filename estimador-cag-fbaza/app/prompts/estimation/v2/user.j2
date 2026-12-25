@@ -1,6 +1,10 @@
 ## Project description
 
 {{ request.description }}
+{% if request.attachments_text %}
+
+{{ request.attachments_text }}
+{% endif %}
 
 **Project type:** {{ request.project_type.value }}
 {% if request.reference_projects %}

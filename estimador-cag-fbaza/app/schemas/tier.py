@@ -114,9 +114,10 @@ class TieredEstimationRequest(BaseModel):
     asi que esos dos campos quedarian huerfanos aqui.
     """
 
-    description: str = Field(..., min_length=20, max_length=2000)
+    description: str = Field(..., min_length=2, max_length=2000)
     project_type: ProjectType
     reference_projects: list[ReferenceProject] | None = None
+    attachments_text: str = Field("", exclude=True)
 
 
 class TieredEstimationResponse(BaseModel):
@@ -135,3 +136,4 @@ class TieredEstimationResponse(BaseModel):
     actor_critic_boss: ActorCriticBossTrace | None = Field(
         None, description="Presente solo si se pidio apply_actor_critic_boss=True"
     )
+    attachments_truncated: bool = False

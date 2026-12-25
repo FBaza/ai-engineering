@@ -42,7 +42,7 @@ import streamlit as st
 from app.config import get_settings
 from app.logging_config import configure_logging
 from app.prompts.loader import render_estimation_prompt
-from app.schemas.estimation import DetailLevel, EstimationRequest, OutputFormat, ProjectType, ReferenceProject
+from app.schemas.estimation import ConversationTurnRequest, DetailLevel, EstimationRequest, OutputFormat, ProjectType, ReferenceProject
 from app.schemas.tier import Tier, TieredEstimationRequest
 from app.services.attachments import construir_bloque_adjuntos
 from app.services.llm_service import (
@@ -52,7 +52,7 @@ from app.services.llm_service import (
     generate_session_estimation,
     generate_tiered_estimation,
 )
-from app.sessions import SessionExpiredError, crear_sesion, obtener_sesion
+from app.sessions import SessionBusyError, SessionExpiredError, crear_sesion, obtener_sesion
 
 _PROMPTS_ESTIMATION_DIR = Path(__file__).parent / "app" / "prompts" / "estimation"
 
@@ -517,6 +517,8 @@ with tab_conversacion:
             st.markdown(f"- **Equipo:** {metadata.assumed_team_size} personas")
         if metadata.mentioned_technologies:
             st.markdown(f"- **Tecnologías:** {', '.join(metadata.mentioned_technologies)}")
+        if metadata.discarded_technologies:
+            st.markdown(f"- **Descartadas:** {', '.join(metadata.discarded_technologies)}")
         if metadata.agreed_scope:
             st.markdown(f"- **Alcance:** {metadata.agreed_scope}")
         if metadata.additional_facts:
@@ -594,6 +596,8 @@ with tab_conversacion:
                 sesion_actual.project_metadata_llm,
                 "🟢 LLM extractor (activa)" if activa == "llm_extractor" else "⚪ LLM extractor (sombra)",
             )
+            if not sesion_actual.memoria_llm_al_dia:
+                st.warning("La memoria del LLM no se pudo actualizar en el último turno: puede faltarle lo que acabas de decir.")
 
         if st.button("🔄 Nueva conversación"):
             st.session_state.sesion_activa_id = crear_sesion().session_id
@@ -641,6 +645,7 @@ with tab_conversacion:
                 "Mensaje o transcripción de este turno",
                 placeholder="Ej.: 'El proyecto se llama BookFlow, equipo de 3 personas, usamos React y PostgreSQL.'",
                 height=120,
+                max_chars=2000,
             )
             if modo_respuesta == "tier":
                 conv_project_type = st.selectbox(
@@ -737,6 +742,8 @@ with tab_conversacion:
                         )
                     else:
                         st.markdown(turno["content"])
+                    for aviso in turno.get("avisos", []):
+                        st.warning(aviso)
                     if turno.get("acb_trace") is not None:
                         _pintar_traza_acb(turno["acb_trace"])
 
@@ -750,8 +757,8 @@ with tab_conversacion:
             if conv_output_format is not None:
                 st.session_state.conv_ultimo_output_format = conv_output_format
 
-            if len(transcript_input.strip()) < 5:
-                st.error("Escribe al menos unas palabras para este turno.")
+            if len(transcript_input.strip()) < 2:
+                st.error("Escribe un mensaje para este turno.")
             else:
                 # Mostrar el turno del usuario YA, antes de llamar al LLM: el
                 # formulario se vacia al instante (clear_on_submit=True) pero
@@ -796,15 +803,13 @@ with tab_conversacion:
                     bloque_adjuntos = None
 
                 if bloque_adjuntos is not None:
-                    descripcion_completa = (
-                        f"{transcript_input}\n\n{bloque_adjuntos}" if bloque_adjuntos else transcript_input
-                    )
                     texto_spinner = "Generando, revisando y corrigiendo (Actor-Critic-Boss)..." if aplicar_acb else "Generando estimación..."
                     try:
                         with st.spinner(texto_spinner):
                             if modo_respuesta == "tier":
                                 request_turno = TieredEstimationRequest(
-                                    description=descripcion_completa,
+                                    description=transcript_input,
+                                    attachments_text=bloque_adjuntos.texto,
                                     project_type=conv_project_type,
                                     reference_projects=conv_reference_projects_input or None,
                                 )
@@ -816,8 +821,9 @@ with tab_conversacion:
                                 )
                                 contenido_mostrado = None  # se pinta como JSON (structured_output), no como texto
                             else:
-                                request_turno = EstimationRequest(
-                                    description=descripcion_completa,
+                                request_turno = ConversationTurnRequest(
+                                    description=transcript_input,
+                                    attachments_text=bloque_adjuntos.texto,
                                     project_type=conv_project_type,
                                     detail_level=conv_detail_level,
                                     output_format=conv_output_format,
@@ -833,11 +839,17 @@ with tab_conversacion:
                                 )
                                 contenido_mostrado = resultado_turno["text"]
 
+                        avisos = []
+                        if bloque_adjuntos.recortado:
+                            avisos.append("Los adjuntos eran demasiado largos: solo se ha leído el principio.")
+                        if resultado_turno.get("truncated"):
+                            avisos.append("La respuesta está cortada: llegó a la longitud máxima.")
                         st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
                         st.session_state.historial_conversacion.append(
                             {
                                 "role": "assistant",
                                 "content": contenido_mostrado,
+                                "avisos": avisos,
                                 "structured_output": resultado_turno.get("structured_output"),
                                 "acb_trace": resultado_turno.get("actor_critic_boss"),
                                 "tier": resultado_turno.get("tier"),
@@ -864,7 +876,7 @@ with tab_conversacion:
                         # (ver Politica 2, app/sessions.py). El aviso con
                         # las dos opciones se pinta en el siguiente rerun.
                         st.session_state.sesion_expirada = True
-                    except LLMServiceError as exc:
+                    except (LLMServiceError, SessionBusyError) as exc:
                         st.session_state.historial_conversacion.append({"role": "user", "content": transcript_input})
                         st.session_state.historial_conversacion.append(
                             {"role": "assistant", "content": f"⚠️ No se pudo generar la estimación: {exc}"}

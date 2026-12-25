@@ -25,11 +25,14 @@ de despliegue y produccion, no a esta sesion de arquitectura CAG).
 """
 
 import re
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from app.config import get_settings
 from app.schemas.tier import Tier
@@ -45,7 +48,21 @@ TECNOLOGIAS_CONOCIDAS = {
     "postgresql", "mysql", "redis", "mongodb",
     "docker", "kubernetes",
     "aws", "gcp", "azure",
+    "flutter", "kotlin", "swift",
 }
+
+MAX_HECHOS = 25
+_MAX_CARACTERES_HECHO = 200
+
+
+def _tecnologias_en(texto: str) -> set[str]:
+    """Palabra completa: 'rediseño' no es Redis, ni 'vuelve' es Vue."""
+    return {t for t in TECNOLOGIAS_CONOCIDAS if re.search(rf"(?<!\w){t}(?!\w)", texto)}
+
+
+def estimar_tokens(texto: str) -> int:
+    """Aproximacion por exceso (unos 3 caracteres por token en español), sin depender de un tokenizador."""
+    return len(texto) // 3 + 1
 
 
 class Message(BaseModel):
@@ -78,6 +95,8 @@ class ProjectMetadata(BaseModel):
     mentioned_technologies: list[str] = Field(default_factory=list)
     agreed_scope: str | None = None
     additional_facts: list[str] = Field(default_factory=list)
+    discarded_technologies: list[str] = Field(default_factory=list)
+    """Descartadas por el usuario: impide que una mencion posterior del asistente las reintroduzca."""
 
     def esta_vacio(self) -> bool:
         return (
@@ -86,6 +105,7 @@ class ProjectMetadata(BaseModel):
             and not self.mentioned_technologies
             and self.agreed_scope is None
             and not self.additional_facts
+            and not self.discarded_technologies
         )
 
     def resumen_sin_pii(self) -> dict:
@@ -104,7 +124,49 @@ class ProjectMetadata(BaseModel):
             "mentioned_technologies_count": len(self.mentioned_technologies),
             "agreed_scope_set": self.agreed_scope is not None,
             "additional_facts_count": len(self.additional_facts),
+            "discarded_technologies_count": len(self.discarded_technologies),
         }
+
+
+class MemoryUpdate(BaseModel):
+    """Cambios de memoria de UN turno, tal como los devuelve el extractor LLM.
+
+    Se piden solo los cambios: pedir la memoria entera hacia crecer la salida
+    turno a turno hasta superar el maximo de tokens, y a partir de ahi el JSON
+    llegaba cortado y la memoria no volvia a actualizarse (D-064).
+    """
+
+    project_name: str | None = None
+    assumed_team_size: float | None = None
+    agreed_scope: str | None = None
+    technologies_added: list[str] = Field(default_factory=list)
+    technologies_discarded: list[str] = Field(default_factory=list)
+    facts_added: list[str] = Field(default_factory=list)
+    facts_removed: list[int] = Field(default_factory=list, description="Numeros (desde 1) de los hechos que dejan de valer")
+
+    @field_validator("technologies_added", "technologies_discarded", "facts_added", "facts_removed", mode="before")
+    @classmethod
+    def _null_es_lista_vacia(cls, valor: list | None) -> list:
+        return [] if valor is None else valor
+
+    def aplicar(self, metadata: ProjectMetadata) -> ProjectMetadata:
+        descartadas_ahora = {t.lower() for t in self.technologies_discarded}
+        anadidas = [t for t in self.technologies_added if t.lower() not in descartadas_ahora]
+        vigentes = {t.lower(): t for t in [*metadata.mentioned_technologies, *anadidas] if t.lower() not in descartadas_ahora}
+        descartadas = {t.lower(): t for t in [*metadata.discarded_technologies, *self.technologies_discarded] if t.lower() not in vigentes}
+
+        hechos = [h for i, h in enumerate(metadata.additional_facts, start=1) if i not in self.facts_removed]
+        hechos += [h.strip()[:_MAX_CARACTERES_HECHO] for h in self.facts_added if h.strip()]
+        sin_duplicados = list({h.lower(): h for h in hechos}.values())
+
+        return ProjectMetadata(
+            project_name=self.project_name or metadata.project_name,
+            assumed_team_size=round(self.assumed_team_size) if self.assumed_team_size else metadata.assumed_team_size,
+            agreed_scope=self.agreed_scope or metadata.agreed_scope,
+            mentioned_technologies=list(vigentes.values()),
+            discarded_technologies=list(descartadas.values()),
+            additional_facts=sin_duplicados[-MAX_HECHOS:],
+        )
 
 
 class ConversationHistory(BaseModel):
@@ -130,6 +192,13 @@ class ConversationHistory(BaseModel):
             # Descarta los pares mas antiguos, conservando siempre los mas
             # recientes (la logica de "ultimos N turnos" del enunciado).
             self.turns = self.turns[-max_mensajes:]
+        # El ultimo turno se conserva siempre, aunque el solo supere el presupuesto:
+        # sin el, "cambia lo que acabas de decir" no tendria sentido.
+        while len(self.turns) > 2 and self.tokens_estimados() > get_settings().MAX_HISTORY_TOKENS:
+            self.turns = self.turns[2:]
+
+    def tokens_estimados(self) -> int:
+        return sum(estimar_tokens(turno.content) for turno in self.turns)
 
     def to_messages_list(self) -> list[dict]:
         return [{"role": turno.role, "content": turno.content} for turno in self.turns]
@@ -185,11 +254,34 @@ class Session(BaseModel):
     incrementa generate_session_estimation() (no generate_tiered_estimation()):
     el stress test de la Sesion 6 solo ejercita /estimate, no /estimate-tiered."""
 
+    memoria_llm_al_dia: bool = True
+    """False si el extractor fallo en el ultimo turno: la memoria LLM sigue siendo
+    valida, pero no recoge ese turno. Se muestra al usuario; antes fallaba en silencio."""
+
+    _turno_en_curso: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+
+    @contextmanager
+    def turno_exclusivo(self) -> Iterator[None]:
+        """Un turno a la vez por sesion. Rechaza en vez de esperar: un doble clic no debe pagarse dos veces."""
+        if not self._turno_en_curso.acquire(blocking=False):
+            raise SessionBusyError(self.session_id)
+        try:
+            yield
+        finally:
+            self._turno_en_curso.release()
+
     def metadata_activa(self) -> ProjectMetadata:
         """La memoria que de verdad alimenta el prompt, segun `metadata_source`."""
         if self.metadata_source == "llm_extractor":
             return self.project_metadata_llm
         return self.project_metadata_heuristica
+
+
+class SessionBusyError(Exception):
+    """La sesion ya esta procesando otro turno."""
+
+    def __init__(self, session_id: str):
+        super().__init__(f"La sesion '{session_id}' todavia esta procesando el turno anterior")
 
 
 class SessionExpiredError(Exception):
@@ -264,11 +356,14 @@ _PATRON_NOMBRE_PROYECTO = re.compile(
     re.IGNORECASE,
 )
 _PATRON_EQUIPO = re.compile(
-    r"(\d+)\s*(?:personas?|developers?|ingenieros?|engineers?)",
+    r"(\d+)\s*(?:personas?|desarrollador(?:es|as?)?|programador(?:es|as?)?|developers?|ingenier[oa]s?|engineers?)\b",
     re.IGNORECASE,
 )
+# Mas estricto que el anterior: para CORREGIR un equipo ya fijado, el usuario tiene
+# que hablar del equipo ("50 personas usaran la app" no lo es).
+_PATRON_EQUIPO_EXPLICITO = re.compile(r"\b(?:equipo|team)\b[^.\n]{0,40}?" + _PATRON_EQUIPO.pattern, re.IGNORECASE)
 _PATRON_ALCANCE = re.compile(
-    r"(?:alcance (?:acordado|es|acotado a)|scope (?:is|agreed))\s*:?\s*([^\.\n]{10,200})[\.\n]",
+    r"\b(?:alcance (?:acordado|es|acotado a)|scope (?:is|agreed))\b\s*:?\s*([^\.\n]{10,200})[\.\n]",
     re.IGNORECASE,
 )
 # Politica 1 ("revision explicita", ver la leccion de memoria): fragmento de
@@ -314,47 +409,43 @@ def actualizar_metadata_heuristica(metadata: ProjectMetadata, user_turn: str, as
     sabe buscar - es la limitacion que motiva comparar contra el extractor
     LLM (actualizar_metadata_llm_extractor(), en app/services/llm_service.py).
 
-    POLITICA 1 ("revision explicita", ver la leccion): `project_name`,
-    `assumed_team_size` y `agreed_scope` solo se rellenan si todavia estan
-    vacios - esta heuristica NO puede corregir un valor ya fijado en un
-    turno anterior (limitacion conocida, ver README.md). `mentioned_technologies`
-    si soporta revision, pero solo para el caso concreto de "tecnologia
-    descartada explicitamente" (`_PATRON_TECNOLOGIA_DESCARTADA`): el resto
-    de tecnologias detectadas se ACUMULAN, nunca se quitan solas.
+    PRIORIDAD DEL USUARIO (D-065): se escanean los dos turnos, pero lo que dice
+    el usuario prevalece y puede corregir un valor ya fijado; lo que dice el
+    asistente solo rellena huecos. Antes, "equipo de 2" perdia frente al "3"
+    que el asistente habia propuesto en un turno anterior. Una tecnologia
+    descartada por el usuario solo vuelve si la menciona el propio usuario.
     """
-    combinado = f"{user_turn}\n{assistant_turn}".lower()
+    usuario, asistente = user_turn.lower() + "\n", assistant_turn.lower() + "\n"
     actualizaciones: dict = {}
 
-    if metadata.project_name is None:
-        coincidencia = _PATRON_NOMBRE_PROYECTO.search(combinado)
-        if coincidencia:
-            actualizaciones["project_name"] = coincidencia.group(1).strip()
+    nombre = _PATRON_NOMBRE_PROYECTO.search(usuario)
+    if nombre is None and metadata.project_name is None:
+        nombre = _PATRON_NOMBRE_PROYECTO.search(asistente)
+    if nombre:
+        actualizaciones["project_name"] = nombre.group(1).strip()
 
-    if metadata.assumed_team_size is None:
-        coincidencia = _PATRON_EQUIPO.search(combinado)
-        if coincidencia:
-            actualizaciones["assumed_team_size"] = int(coincidencia.group(1))
+    equipo = _PATRON_EQUIPO_EXPLICITO.search(usuario)
+    if equipo is None and metadata.assumed_team_size is None:
+        equipo = _PATRON_EQUIPO.search(usuario) or _PATRON_EQUIPO.search(asistente)
+    if equipo:
+        actualizaciones["assumed_team_size"] = int(equipo.group(1))
 
-    if metadata.agreed_scope is None:
-        coincidencia = _PATRON_ALCANCE.search(combinado)
-        if coincidencia:
-            actualizaciones["agreed_scope"] = coincidencia.group(1).strip()
+    alcance = _PATRON_ALCANCE.search(usuario)
+    if alcance is None and metadata.agreed_scope is None:
+        alcance = _PATRON_ALCANCE.search(asistente)
+    if alcance:
+        actualizaciones["agreed_scope"] = alcance.group(1).strip()
 
-    tecnologias_encontradas = {tecnologia for tecnologia in TECNOLOGIAS_CONOCIDAS if tecnologia in combinado}
-
-    tecnologias_descartadas: set[str] = set()
-    for coincidencia in _PATRON_TECNOLOGIA_DESCARTADA.finditer(combinado):
-        fragmento = coincidencia.group(1)
-        tecnologias_descartadas |= {tecnologia for tecnologia in TECNOLOGIAS_CONOCIDAS if tecnologia in fragmento}
-
-    if tecnologias_encontradas or tecnologias_descartadas:
-        # El orden importa: primero se anaden las detectadas en todo el
-        # turno (incluye el propio nombre de la que se esta descartando, ya
-        # que aparece literalmente en el texto), y LUEGO se quitan las
-        # descartadas - asi "ya no usamos Rails, ahora Node" no deja "rails"
-        # colgado por haberlo visto en el fragmento de rechazo.
-        fusionadas = (set(metadata.mentioned_technologies) | tecnologias_encontradas) - tecnologias_descartadas
-        actualizaciones["mentioned_technologies"] = sorted(fusionadas)
+    descartadas_ahora: set[str] = set()
+    for coincidencia in _PATRON_TECNOLOGIA_DESCARTADA.finditer(usuario):
+        descartadas_ahora |= _tecnologias_en(coincidencia.group(1))
+    del_usuario = _tecnologias_en(usuario) - descartadas_ahora
+    descartadas = (set(metadata.discarded_technologies) | descartadas_ahora) - del_usuario
+    vigentes = (set(metadata.mentioned_technologies) | del_usuario | _tecnologias_en(asistente)) - descartadas
+    if vigentes != set(metadata.mentioned_technologies):
+        actualizaciones["mentioned_technologies"] = sorted(vigentes)
+    if descartadas != set(metadata.discarded_technologies):
+        actualizaciones["discarded_technologies"] = sorted(descartadas)
 
     if not actualizaciones:
         return metadata

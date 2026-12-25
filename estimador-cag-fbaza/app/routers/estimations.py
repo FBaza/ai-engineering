@@ -1,7 +1,9 @@
+import contextvars
 from collections.abc import AsyncGenerator
 
 from fastapi import APIRouter, HTTPException, Query
 from sse_starlette.sse import EventSourceResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.schemas.estimation import EstimationRequest, EstimationResponse
 from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_estimation, generate_estimation_streaming
@@ -10,13 +12,16 @@ router = APIRouter(prefix="/api/v1", tags=["estimations"])
 
 
 @router.post("/estimate", response_model=EstimationResponse)
-async def create_estimation(
+def create_estimation(
     request: EstimationRequest,
     prompt_version: str = Query(
         DEFAULT_PROMPT_VERSION, description="Version de la plantilla de prompt a usar (ver app/prompts/estimation/)"
     ),
 ) -> EstimationResponse:
     """Recibe la descripcion tipada de un proyecto y devuelve una estimacion generada por el LLM.
+
+    `def`, no `async def`: la llamada al LLM es bloqueante, y asi FastAPI la
+    ejecuta en un hilo sin parar al resto de peticiones.
 
     Desde la Sesion 4 el contrato es tipado (Pydantic: `EstimationRequest`),
     no texto libre: el prompt se renderiza a partir de plantillas
@@ -56,15 +61,20 @@ async def create_estimation_stream(
     """
 
     async def eventos() -> AsyncGenerator[dict, None]:
+        # Un mismo contexto para todos los trozos: cada paso corre en un hilo
+        # distinto y, sin el, los logs perderian el request_id.
+        contexto = contextvars.copy_context()
         try:
-            generador, metadatos = generate_estimation_streaming(request, prompt_version=prompt_version)
-            for trozo in generador:
+            generador, metadatos = await run_in_threadpool(
+                contexto.run, generate_estimation_streaming, request, prompt_version=prompt_version
+            )
+            while (trozo := await run_in_threadpool(contexto.run, next, generador, None)) is not None:
                 # Cada "yield" aqui es un evento SSE: el navegador (o
                 # cualquier cliente con soporte de EventSource) lo recibe
                 # y lo añade a la pantalla en cuanto llega, sin esperar a
                 # que la respuesta termine entera.
                 yield {"event": "estimation_chunk", "data": trozo}
-        except LLMServiceError as exc:
+        except (LLMServiceError, ValueError) as exc:
             yield {"event": "estimation_error", "data": str(exc)}
             return
 

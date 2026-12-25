@@ -10,6 +10,9 @@ Equipo asumido: {{ project_metadata.assumed_team_size }} personas
 {% if project_metadata.mentioned_technologies %}
 Tecnologías mencionadas: {{ project_metadata.mentioned_technologies | join(", ") }}
 {% endif %}
+{% if project_metadata.discarded_technologies %}
+Tecnologías descartadas por el usuario (no las propongas): {{ project_metadata.discarded_technologies | join(", ") }}
+{% endif %}
 {% if project_metadata.agreed_scope %}
 Alcance acordado: {{ project_metadata.agreed_scope }}
 {% endif %}

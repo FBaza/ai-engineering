@@ -24,12 +24,25 @@ extractor de tablas dedicado (`page.find_tables()`) que reconstruye
 filas/columnas de forma razonable, volcadas aqui a una tabla Markdown.
 """
 
+import asyncio
+import threading
+from dataclasses import dataclass
 from io import BytesIO
 
 import pymupdf
 from docx import Document
 
+from app.config import get_settings
+
 EXTENSIONES_SOPORTADAS = (".pdf", ".docx")
+
+_pymupdf_lock = threading.Lock()  # PyMuPDF no admite uso simultaneo desde varios hilos
+
+
+@dataclass(frozen=True)
+class BloqueAdjuntos:
+    texto: str = ""
+    recortado: bool = False
 
 
 def extraer_texto(filename: str, contenido: bytes) -> str:
@@ -41,15 +54,20 @@ def extraer_texto(filename: str, contenido: bytes) -> str:
     en silencio: ver docstring de build_attachments_block()).
     """
     nombre_normalizado = filename.lower()
-    if nombre_normalizado.endswith(".pdf"):
-        return _extraer_pdf(contenido)
-    if nombre_normalizado.endswith(".docx"):
-        return _extraer_docx(contenido)
+    try:
+        if nombre_normalizado.endswith(".pdf"):
+            with _pymupdf_lock:
+                return _extraer_pdf(contenido)
+        if nombre_normalizado.endswith(".docx"):
+            return _extraer_docx(contenido)
+    except Exception as exc:  # noqa: BLE001 - cada libreria lanza sus propios tipos ante un fichero dañado
+        raise ValueError(f"No se pudo leer '{filename}': el archivo esta dañado o protegido") from exc
     raise ValueError(f"Tipo de adjunto no soportado: '{filename}' (solo {', '.join(EXTENSIONES_SOPORTADAS)})")
 
 
 def _extraer_pdf(contenido: bytes) -> str:
     partes: list[str] = []
+    leidos = 0
     with pymupdf.open(stream=contenido, filetype="pdf") as documento:
         for numero_pagina, pagina in enumerate(documento, start=1):
             texto = pagina.get_text().strip()
@@ -67,6 +85,9 @@ def _extraer_pdf(contenido: bytes) -> str:
                 bloque_pagina.append(_tabla_a_markdown(filas))
 
             partes.append("\n".join(bloque_pagina))
+            leidos += len(partes[-1])
+            if leidos > get_settings().MAX_ATTACHMENT_CHARS:
+                break  # lo que sigue se recortaria igualmente
     return "\n\n".join(partes)
 
 
@@ -90,14 +111,33 @@ def _extraer_docx(contenido: bytes) -> str:
     return "\n".join(partes)
 
 
-async def construir_bloque_adjuntos(adjuntos: list[tuple[str, bytes]]) -> str:
+async def construir_bloque_adjuntos(adjuntos: list[tuple[str, bytes]]) -> BloqueAdjuntos:
     """Construye el bloque `<attachments>` a partir de (filename, bytes) ya leidos.
 
     Formato con delimitador explicito por archivo (regla 1 de la leccion:
     el contenido externo nunca se trata como instrucciones, siempre
-    delimitado con claridad en el prompt).
+    delimitado con claridad en el prompt). En un hilo aparte: extraer un PDF
+    grande tarda segundos y bloquearia al resto de usuarios.
     """
+    return await asyncio.to_thread(_construir_bloque, adjuntos)
+
+
+def _construir_bloque(adjuntos: list[tuple[str, bytes]]) -> BloqueAdjuntos:
     if not adjuntos:
-        return ""
-    bloques = [f"<attachment filename='{nombre}'>\n{extraer_texto(nombre, contenido)}\n</attachment>" for nombre, contenido in adjuntos]
-    return "<attachments>\n" + "\n\n".join(bloques) + "\n</attachments>"
+        return BloqueAdjuntos()
+    settings = get_settings()
+    disponible = settings.MAX_ATTACHMENT_CHARS
+    recortado = False
+    bloques = []
+    for nombre, contenido in adjuntos:
+        if len(contenido) > settings.MAX_ATTACHMENT_MB * 1024 * 1024:
+            raise ValueError(f"'{nombre}' supera el maximo de {settings.MAX_ATTACHMENT_MB} MB")
+        # Un documento no puede cerrar su propio delimitador y hacerse pasar por instrucciones.
+        texto = extraer_texto(nombre, contenido).replace("</attachment", "< /attachment")
+        if len(texto) > disponible:
+            texto = texto[:disponible] + "\n[Documento recortado: solo se incluye el principio. Indicalo en la estimacion.]"
+            recortado = True
+        disponible = max(0, disponible - len(texto))
+        nombre_seguro = nombre.translate(str.maketrans("<>'\"", "____"))
+        bloques.append(f"<attachment filename='{nombre_seguro}'>\n{texto}\n</attachment>")
+    return BloqueAdjuntos("<attachments>\n" + "\n\n".join(bloques) + "\n</attachments>", recortado)

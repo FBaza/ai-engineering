@@ -60,6 +60,15 @@ class EstimationRequest(BaseModel):
     reference_projects: list[ReferenceProject] | None = Field(
         None, description="Proyectos similares ya ejecutados, como contexto adicional (opcional, Nivel 2)"
     )
+    attachments_text: str = Field(
+        "", exclude=True, description="Texto extraido de los adjuntos. Aparte de `description`: su limite es otro (MAX_ATTACHMENT_CHARS)"
+    )
+
+
+class ConversationTurnRequest(EstimationRequest):
+    """Turno de una conversacion: admite mensajes cortos ('si, adelante'), que en una peticion unica no bastan."""
+
+    description: str = Field(..., min_length=2, max_length=2000)
 
 
 class TurnObservation(BaseModel):
@@ -91,6 +100,9 @@ class TurnObservation(BaseModel):
     tokens_out: int | None = None
     cost_usd: float | None = None
     latency_ms: float | None = None
+    total_cost_usd: float | None = Field(None, description="Coste del turno incluida la extraccion de memoria")
+    total_latency_ms: float | None = Field(None, description="Latencia sumada de todas las llamadas del turno")
+    memory_updated: bool = Field(True, description="False si la extraccion de memoria con LLM fallo en este turno")
     cache_hit_kind: str = Field(
         "none", description="Siempre 'none' en el flujo de sesion: no usa cache_service.py por diseno (ver README)"
     )
@@ -123,6 +135,8 @@ class EstimationResponse(BaseModel):
     latency_ms: float | None = Field(None, description="Tiempo que tardo la llamada, en milisegundos")
     cache_hit: bool = Field(False, description="Si la respuesta vino del cache, sin llamar al LLM")
     fallback_used: bool = Field(False, description="Si se tuvo que usar el proveedor de respaldo")
+    truncated: bool = Field(False, description="True si la respuesta se corto al llegar al maximo de tokens")
+    attachments_truncated: bool = Field(False, description="True si los adjuntos superaban el maximo y solo se leyo el principio")
     actor_critic_boss: ActorCriticBossTrace | None = Field(
         None, description="Presente solo si se pidio apply_actor_critic_boss=True (D-049)"
     )

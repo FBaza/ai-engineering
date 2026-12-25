@@ -5,19 +5,36 @@ Ver app/sessions.py (estado conversacional) y app/services/attachments.py
 """
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
-from app.schemas.estimation import DetailLevel, EstimationRequest, EstimationResponse, OutputFormat, ProjectType
+from app.schemas.estimation import ConversationTurnRequest, DetailLevel, EstimationResponse, OutputFormat, ProjectType
 from app.schemas.tier import Tier, TieredEstimationRequest, TieredEstimationResponse
-from app.services.attachments import construir_bloque_adjuntos
+from app.services.attachments import BloqueAdjuntos, construir_bloque_adjuntos
 from app.services.llm_service import (
     DEFAULT_PROMPT_VERSION,
     LLMServiceError,
     generate_session_estimation,
     generate_tiered_estimation,
 )
-from app.sessions import MetadataSource, SessionExpiredError, crear_sesion, obtener_sesion
+from app.sessions import MetadataSource, SessionBusyError, SessionExpiredError, crear_sesion, obtener_sesion
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
+
+
+def _error_422(exc: ValueError) -> HTTPException:
+    """Sin el valor recibido: el mensaje por defecto de Pydantic lo incluye."""
+    if isinstance(exc, ValidationError):
+        detalle = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+        return HTTPException(status_code=422, detail=detalle)
+    return HTTPException(status_code=422, detail=str(exc))
+
+
+async def _leer_adjuntos(attachments: list[UploadFile]) -> BloqueAdjuntos:
+    try:
+        return await construir_bloque_adjuntos([(a.filename or "", await a.read()) for a in attachments])
+    except ValueError as exc:
+        raise _error_422(exc) from exc
 
 
 @router.post("/sessions")
@@ -96,28 +113,23 @@ async def estimate_in_session(
     if metadata_source is not None:
         sesion.metadata_source = metadata_source
 
-    try:
-        adjuntos_leidos = [(adjunto.filename, await adjunto.read()) for adjunto in attachments]
-        bloque_adjuntos = await construir_bloque_adjuntos(adjuntos_leidos)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-    descripcion_completa = f"{transcript}\n\n{bloque_adjuntos}" if bloque_adjuntos else transcript
-    request = EstimationRequest(
-        description=descripcion_completa,
-        project_type=project_type,
-        detail_level=detail_level,
-        output_format=output_format,
-    )
+    adjuntos = await _leer_adjuntos(attachments)
 
     try:
-        resultado = generate_session_estimation(
+        request = ConversationTurnRequest(
+            description=transcript,
+            project_type=project_type,
+            detail_level=detail_level,
+            output_format=output_format,
+            attachments_text=adjuntos.texto,
+        )
+        resultado = await run_in_threadpool(
+            generate_session_estimation,
             sesion,
             request,
             prompt_version=prompt_version,
             validar_formato=validar_formato,
             apply_actor_critic_boss=apply_actor_critic_boss,
-            attachments_chars=len(bloque_adjuntos),
         )
     except SessionExpiredError as exc:
         raise HTTPException(
@@ -127,12 +139,14 @@ async def estimate_in_session(
                 f"(opcionalmente con ?heredar_de={session_id} para conservar la memoria)."
             ),
         )
+    except SessionBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise _error_422(exc) from exc
     except LLMServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
-    return EstimationResponse(**resultado)
+    return EstimationResponse(**resultado, attachments_truncated=adjuntos.recortado)
 
 
 @router.post("/sessions/{session_id}/estimate-tiered", response_model=TieredEstimationResponse)
@@ -165,17 +179,15 @@ async def estimate_tiered_in_session(
     if tier is not None:
         sesion.tier = tier
 
-    try:
-        adjuntos_leidos = [(adjunto.filename, await adjunto.read()) for adjunto in attachments]
-        bloque_adjuntos = await construir_bloque_adjuntos(adjuntos_leidos)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-    descripcion_completa = f"{transcript}\n\n{bloque_adjuntos}" if bloque_adjuntos else transcript
-    request = TieredEstimationRequest(description=descripcion_completa, project_type=project_type)
+    adjuntos = await _leer_adjuntos(attachments)
 
     try:
-        resultado = generate_tiered_estimation(sesion, request, apply_actor_critic_boss=apply_actor_critic_boss)
+        request = TieredEstimationRequest(
+            description=transcript, project_type=project_type, attachments_text=adjuntos.texto
+        )
+        resultado = await run_in_threadpool(
+            generate_tiered_estimation, sesion, request, apply_actor_critic_boss=apply_actor_critic_boss
+        )
     except SessionExpiredError as exc:
         raise HTTPException(
             status_code=410,
@@ -184,9 +196,11 @@ async def estimate_tiered_in_session(
                 f"(opcionalmente con ?heredar_de={session_id} para conservar la memoria)."
             ),
         )
+    except SessionBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise _error_422(exc) from exc
     except LLMServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
-    return TieredEstimationResponse(**resultado)
+    return TieredEstimationResponse(**resultado, attachments_truncated=adjuntos.recortado)

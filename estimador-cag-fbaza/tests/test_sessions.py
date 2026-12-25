@@ -123,7 +123,7 @@ async def test_historial_respeta_la_ventana_deslizante_de_max_turnos() -> None:
 
     sesion = obtener_sesion(session_id)
     assert sesion is not None
-    assert len(sesion.history.turns) == max_turnos * 2
+    assert len(sesion.history.turns) <= max_turnos * 2  # MAX_HISTORY_TOKENS puede recortar antes
 
 
 async def test_llm_extractor_detecta_mas_que_la_heuristica_y_cambiar_fuente_no_pierde_memoria() -> None:
