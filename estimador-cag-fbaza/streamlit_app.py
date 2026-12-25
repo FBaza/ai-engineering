@@ -365,7 +365,7 @@ def panel_tecnico(sesion: Session) -> None:
             "Instrucciones que recibe el modelo (versión del prompt)",
             versiones,
             index=versiones.index(estado.get("version", DEFAULT_PROMPT_VERSION)),
-            captions=[VERSIONES_PROMPT.get(v, "Sin descripción.") for v in versiones],
+            format_func=lambda v: f"**{v}** · {VERSIONES_PROMPT.get(v, 'Sin descripción.')}",
         )
         st.caption(
             "Se aplica a partir del siguiente mensaje. Las vistas para el equipo técnico, el jefe de proyecto "
