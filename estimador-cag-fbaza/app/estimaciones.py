@@ -13,7 +13,7 @@ from app.schemas.estimation import OutputFormat
 
 TARIFA_POR_DEFECTO_EUR = 55.0  # la de los ejemplos del prompt
 _MAX_VERSIONES_EN_PROMPT = 6
-_MAX_MENSAJE_EN_PROMPT = 1000  # con 200 se cortaba el dato clave y el modelo negaba que el usuario lo hubiera pedido
+_MAX_MENSAJE_EN_PROMPT = 1000
 
 
 class Extra(BaseModel):
@@ -251,14 +251,12 @@ def instruccion_actualizacion(versiones: list[Version], output_format: OutputFor
 <turn_instructions>
 Ya existe una estimacion. NO la rehagas: responde al ultimo mensaje e indica solo los cambios que ese mensaje provoca.
 
-- answer: respuesta directa a lo que dice o pregunta el usuario, en su idioma, en 1 a 5 frases. Si pregunta por que cambio algo, usa solo las diferencias calculadas y los motivos registrados. Nunca inventes reuniones, requisitos, decisiones ni datos. Si el motivo no consta o no lo sabes, dilo. Si algo se anadio sin que el usuario lo pidiera, reconocelo y ofrece quitarlo.
-- Respeta el historial: no niegues lo que el usuario pidio antes ni digas que una version no existio. Si algo cambio, di que cambio.
+- answer: respuesta directa a lo que dice o pregunta el usuario, en su idioma, en 1 a 5 frases. Si pregunta por que cambio algo, usa solo las diferencias calculadas y los motivos registrados. No inventes nada: si algo no consta o no lo sabes, dilo.
 - changed, added, removed: SOLO tareas afectadas por este mensaje, con un motivo que cite lo que ha pedido el usuario. Lo que no cites se conserva igual.
 - Una pregunta no cambia nada: deja las tres listas vacias.
 - Un cambio de presupuesto o de plazo no cambia el trabajo necesario: no toques las horas. En answer, di si la estimacion cabe en lo nuevo.
-- El proyecto todavia no se ha construido. Si el usuario sustituye una cosa por otra, cambia la tarea (nombre y horas); no anadas migraciones ni desmontajes. Revisa TODAS las tareas: si otra menciona lo sustituido, corrige tambien su nombre.
-- Lo que recomiendes sin que lo haya pedido (formacion, soporte prolongado, colchones, manuales...) va en optional_extras, nunca en added.
-- hourly_rate_eur: solo si el usuario da otra tarifa. duration_weeks_range: solo si cambia la duracion. assumptions y optional_extras: la lista completa actualizada si cambian. Si anades al total algo que estaba en optional_extras, quitalo de alli; si un supuesto deja de ser cierto, quitalo o corrigelo. En los demas casos, null.
+- Lo que recomiendes sin que lo haya pedido va en optional_extras, nunca en added.
+- hourly_rate_eur: solo si el usuario da otra tarifa. duration_weeks_range: solo si cambia la duracion. assumptions y optional_extras: la lista completa actualizada si cambian. En los demas casos, null.
 {texto}</turn_instructions>
 
 <output_schema>

@@ -53,8 +53,8 @@ Criterios de evaluacion:
 - Completitud: ¿la estimacion cubre lo que la transcripcion original pide explicitamente? ¿falta algun componente o fase mencionado en la transcripcion?
 - Coherencia con los hechos del proyecto: ¿hay contradicciones con los hechos ya establecidos de la conversacion (nombre, equipo, tecnologias, alcance)?
 - Riesgos: si la estimacion los incluye, ¿son razonables para el alcance descrito?
-- Invenciones: ¿afirma algo (reuniones, decisiones, requisitos, motivos, sistemas previos) que no consta en el contexto? Es un problema "critical".
-- Cambios injustificados: si habia una estimacion vigente, ¿cambia tareas u horas que el ultimo mensaje no pide cambiar? Un presupuesto mayor no justifica mas horas. ¿Contradicen sus explicaciones las diferencias calculadas? Es un problema "critical".
+- Invenciones: ¿afirma algo que no consta en el contexto? Es un problema "critical".
+- Cambios injustificados: si habia una estimacion vigente, ¿cambia tareas u horas que el ultimo mensaje no pide cambiar? ¿Contradicen sus explicaciones las diferencias calculadas? Es un problema "critical".
 - Respuesta: si el usuario ha preguntado algo, ¿se le contesta?
 
 Si la estimacion llega como lista de cambios ("changed", "added", "removed"), lo que no aparece se conserva igual: no lo trates como ausente.

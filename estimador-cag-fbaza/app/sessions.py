@@ -49,7 +49,6 @@ TECNOLOGIAS_CONOCIDAS = {
     "postgresql", "mysql", "redis", "mongodb",
     "docker", "kubernetes",
     "aws", "gcp", "azure",
-    "flutter", "kotlin", "swift",
 }
 
 MAX_HECHOS = 25

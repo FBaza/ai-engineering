@@ -18,7 +18,7 @@ Escrito el 25/12/2026, antes de medir, para no ajustar las conclusiones a los n�
 
 - `results.csv` no incluye la llamada de memoria. Para compararlo se usa la columna `cost_usd` (llamada principal) en las dos versiones; el coste total solo se compara con el piloto.
 - La versión 1 tiene una sola repetición con memoria LLM. Si la versión 2 no queda claramente fuera de ese valor, se repite la versión 1 antes de concluir nada.
-- La versión 2 usa el prompt `v3` y reconoce tres tecnologías móviles más (Flutter, Kotlin, Swift). `flutter` aparece en `pivot`, así que ese acierto de la heurística no demuestra por sí solo una mejora general.
+- La versión 2 usa el prompt `v3`.
 
 ## Qué se mide
 

@@ -74,7 +74,7 @@ def _recalcular_totales(estimacion, filas: list):
 
 
 class NarrativeEstimate(LineItemsEstimate):
-    """Lleva tareas ademas del texto: sin ellas, el total no se podia comprobar (decia 420 y sumaba 380)."""
+    """Lleva tareas ademas del texto: sin ellas, el total no se podria comprobar."""
 
     text: str = Field(..., min_length=1)
 
@@ -122,8 +122,8 @@ def instruccion_primer_turno(output_format: OutputFormat) -> str:
         "- estimate: null solo si el mensaje no describe ningún proyecto que se pueda estimar.\n"
         "- Todos los costes en euros.\n"
         "- assumptions: como máximo 6 frases breves con lo que has supuesto por tu cuenta. Nada que haya dicho el usuario.\n"
-        "- optional_extras: lo que recomendarías y el usuario no ha pedido (formación, soporte prolongado, colchones, manuales...). "
-        "No lo incluyas en las tareas ni en el total. El presupuesto disponible no justifica añadir trabajo.\n"
+        "- optional_extras: lo que recomendarías y el usuario no ha pedido. "
+        "No lo incluyas en las tareas ni en el total.\n"
         f"{texto}"
         "</output_schema>"
     )

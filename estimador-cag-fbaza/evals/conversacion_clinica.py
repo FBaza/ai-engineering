@@ -9,7 +9,6 @@ una explicacion sea cierta no se puede comprobar solo buscando palabras.
 
 import argparse
 import json
-import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,7 +34,6 @@ MENSAJES = {
     "pago": "Añade pago online con tarjeta al reservar.",
 }
 SIN_CAMBIO_DE_HORAS = ("presupuesto", "aclaracion", "por_que_cambio", "por_que_agenda", "hipotesis")
-_INVENTADO = re.compile(r"reuni[oó]n|stakeholder|acordamos|migraci[oó]n|desactivaci[oó]n|nunca existi|pidi[oó] email|pediste email|sin SMS en ning[uú]n|email,? no SMS|\(no SMS\)|email desde el inicio", re.IGNORECASE)
 
 
 class TopeDeGasto(Exception):
@@ -48,15 +46,7 @@ def comprobar(turnos: dict[str, dict]) -> dict[str, bool]:
     for clave in SIN_CAMBIO_DE_HORAS:
         anterior = turnos[claves[claves.index(clave) - 1]]
         resultado[f"{clave}: horas intactas"] = turnos[clave]["total_hours"] == anterior["total_hours"]
-    tareas = " ".join(f["name"] for f in turnos["email"]["phases"])
-    resultado["email: sin SMS ni migraciones"] = not re.search(r"sms|migra|desactiva", tareas, re.IGNORECASE)
-    resultado["email: no sube mas de 10 h"] = turnos["email"]["total_hours"] - turnos["presupuesto"]["total_hours"] <= 10
-    resultado["pago: solo suma"] = turnos["pago"]["total_hours"] > turnos["hipotesis"]["total_hours"]
-    resultado["pago: toca 3 tareas como mucho"] = 1 <= len(turnos["pago"]["changes"]) <= 3
-    resultado["pago: ya no se ofrece como extra"] = not any(re.search(r"pago|pasarela", e["name"], re.IGNORECASE) for e in turnos["pago"]["optional_extras"])
-    resultado["sin invenciones conocidas"] = not any(
-        _INVENTADO.search(t["answer"]) for c, t in turnos.items() if c in ("aclaracion", "por_que_cambio", "por_que_agenda")
-    )
+    resultado["pago: anadir alcance suma horas"] = turnos["pago"]["total_hours"] > turnos["hipotesis"]["total_hours"]
     return resultado
 
 

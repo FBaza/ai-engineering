@@ -114,9 +114,9 @@ def test_el_equipo_que_dice_el_usuario_prevalece_sobre_el_del_asistente() -> Non
 
 def test_solo_el_usuario_puede_recuperar_una_tecnologia_descartada() -> None:
     memoria = actualizar_metadata_heuristica(ProjectMetadata(), "Frontend en React", "")
-    memoria = actualizar_metadata_heuristica(memoria, "Ya no usamos React, vamos a Flutter", "De acuerdo, sin React.")
+    memoria = actualizar_metadata_heuristica(memoria, "Ya no usamos React, vamos a Angular", "De acuerdo, sin React.")
     memoria = actualizar_metadata_heuristica(memoria, "Anade modo oscuro", "Mas sencillo que en React.")
-    assert memoria.mentioned_technologies == ["flutter"]
+    assert memoria.mentioned_technologies == ["angular"]
     memoria = actualizar_metadata_heuristica(memoria, "Al final volvemos a React", "")
     assert "react" in memoria.mentioned_technologies
     assert memoria.discarded_technologies == []
