@@ -199,6 +199,21 @@ def test_conversacion_archivada_continua_con_la_misma_ficha(llm: LLMSimulado) ->
     assert not at.metric
 
 
+def test_si_el_servidor_se_reinicia_se_puede_descargar_y_seguir(llm: LLMSimulado) -> None:
+    from app import sessions
+
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    at.run()
+    sessions._sesiones.clear()
+    descarga = _descarga(at)
+    assert "Un sistema de facturacion" in descarga and "Presupuesto: 30.000 EUR" in descarga
+    _boton(at, "Seguir con la misma ficha").click().run()
+    assert not at.exception
+    assert "Ledger" in _todo(at) and len(at.metric) == 3
+    _enviar(at, "Anade firma electronica")
+    assert "30.000 EUR" in llm.sistemas[-1]
+
+
 def test_nueva_conversacion_vacia_todo(llm: LLMSimulado) -> None:
     at = _enviar(_abrir(), "Un sistema de facturacion")
     at.button(key="confirmar_nueva").click().run()

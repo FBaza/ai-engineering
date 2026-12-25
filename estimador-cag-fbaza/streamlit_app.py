@@ -204,6 +204,18 @@ def nueva_conversacion(heredar_de: Session | None = None) -> None:
     estado.editando = False
 
 
+def ficha_guardada() -> ProjectMetadata:
+    """Copia que conserva el navegador: sobrevive a un reinicio del servidor."""
+    return ProjectMetadata(**estado.get("copia_ficha", {}))
+
+
+def recuperar_conversacion() -> None:
+    sesion = crear_sesion()
+    sesion.project_metadata_llm = ficha_guardada()
+    estado.sesion_id = sesion.session_id
+    estado.fallido = None
+
+
 def generar(sesion: Session, peticion: dict, bloque: BloqueAdjuntos) -> dict:
     comun = {
         "description": peticion["texto"],
@@ -348,7 +360,7 @@ def datos_markdown(datos: dict) -> list[str]:
     return lineas
 
 
-def conversacion_markdown(sesion: Session) -> str:
+def conversacion_markdown(memoria: ProjectMetadata) -> str:
     lineas = ["# Conversación con el estimador", "", f"Descargada el {datetime.now():%d/%m/%Y a las %H:%M}."]
     for turno in estado.turnos:
         if turno["rol"] == "user":
@@ -358,7 +370,6 @@ def conversacion_markdown(sesion: Session) -> str:
         else:
             lineas += ["", f"## Estimación · {VISTAS[turno['vista']]}", *datos_markdown(turno["datos"])]
             lineas += [f"\n> {aviso}" for aviso in turno["avisos"]]
-    memoria = sesion.project_metadata_llm
     lineas += [
         "", "---", "", "## Ficha del proyecto al descargar", "",
         f"- Proyecto: {memoria.project_name or '—'}",
@@ -445,13 +456,17 @@ titulo.title("Estimador de software")
 interruptor.toggle("Modo técnico", key="tecnico")
 
 sesion_actual = obtener_sesion(estado.sesion_id)
+if sesion_actual is not None:
+    estado.copia_ficha = sesion_actual.project_metadata_llm.model_dump()
 columna_chat, columna_ficha = st.columns([2, 1], gap="large")
 
 with columna_chat:
     historial = st.container(height=680)
     if sesion_actual is None:
-        st.warning("El servidor se reinició y esta conversación ya no está disponible.")
-        st.button("Empezar una nueva", on_click=nueva_conversacion, type="primary")
+        st.warning("El servidor se reinició. Puedes seguir con la misma ficha, pero no recordará los mensajes anteriores.")
+        conservar, desde_cero = st.columns(2)
+        conservar.button("Seguir con la misma ficha", on_click=recuperar_conversacion, type="primary", width="stretch")
+        desde_cero.button("Empezar de cero", on_click=nueva_conversacion, width="stretch")
     elif sesion_actual.archivada:
         st.warning(f"Esta conversación lleva más de {get_settings().SESSION_TTL_HOURS} horas parada y se ha archivado.")
         conservar, desde_cero = st.columns(2)
@@ -507,10 +522,10 @@ with columna_ficha:
                 estado.editando = True
                 st.rerun()
         st.caption("Es lo que el estimador recuerda en cada respuesta. Corregirla no tiene coste.")
-    if sesion_actual is not None and estado.turnos:
+    if estado.turnos:
         st.download_button(
             "⬇️ Descargar conversación",
-            conversacion_markdown(sesion_actual),
+            conversacion_markdown(sesion_actual.project_metadata_llm if sesion_actual else ficha_guardada()),
             file_name=f"estimador-{datetime.now():%Y-%m-%d-%H%M}.md",
             mime="text/markdown",
             on_click="ignore",
