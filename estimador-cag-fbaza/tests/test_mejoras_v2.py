@@ -129,12 +129,16 @@ def test_alcance_estricto_no_se_confunde_con_alcance_es() -> None:
 
 def test_memory_update_corrige_un_hecho_y_mantiene_el_tope() -> None:
     memoria = ProjectMetadata(additional_facts=["Con SSO", "Presupuesto: 30.000 EUR"], mentioned_technologies=["React"])
-    cambios = MemoryUpdate(facts_removed=[2], facts_added=["Presupuesto: 80.000 EUR"], technologies_discarded=["react"])
+    cambios = MemoryUpdate(
+        facts_corrected=[{"number": 2, "new_text": "Presupuesto: 80.000 EUR"}], technologies_discarded=["react"]
+    )
     nueva = cambios.aplicar(memoria)
     assert nueva.additional_facts == ["Con SSO", "Presupuesto: 80.000 EUR"]
     assert nueva.mentioned_technologies == []
     assert nueva.discarded_technologies == ["react"]
     assert memoria.additional_facts[1] == "Presupuesto: 30.000 EUR"
+    sin_sso = MemoryUpdate(facts_corrected=[{"number": 1, "new_text": None}, {"number": 9, "new_text": "x"}]).aplicar(memoria)
+    assert sin_sso.additional_facts == ["Presupuesto: 30.000 EUR"]
     llena = MemoryUpdate(facts_added=[f"hecho {i}" for i in range(MAX_HECHOS + 10)]).aplicar(memoria)
     assert len(llena.additional_facts) == MAX_HECHOS
 

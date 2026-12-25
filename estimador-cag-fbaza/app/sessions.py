@@ -128,6 +128,14 @@ class ProjectMetadata(BaseModel):
         }
 
 
+class FactCorrection(BaseModel):
+    """Cambia o anula un hecho ya guardado. `new_text` va junto al numero a proposito: con
+    borrar y anadir por separado, el extractor a veces borraba el dato viejo sin guardar el nuevo."""
+
+    number: int = Field(..., description="Numero del hecho, desde 1")
+    new_text: str | None = Field(..., description="El hecho completo ya corregido; null solo si se elimina sin sustituto")
+
+
 class MemoryUpdate(BaseModel):
     """Cambios de memoria de UN turno, tal como los devuelve el extractor LLM.
 
@@ -142,9 +150,9 @@ class MemoryUpdate(BaseModel):
     technologies_added: list[str] = Field(default_factory=list)
     technologies_discarded: list[str] = Field(default_factory=list)
     facts_added: list[str] = Field(default_factory=list)
-    facts_removed: list[int] = Field(default_factory=list, description="Numeros (desde 1) de los hechos que dejan de valer")
+    facts_corrected: list[FactCorrection] = Field(default_factory=list)
 
-    @field_validator("technologies_added", "technologies_discarded", "facts_added", "facts_removed", mode="before")
+    @field_validator("technologies_added", "technologies_discarded", "facts_added", "facts_corrected", mode="before")
     @classmethod
     def _null_es_lista_vacia(cls, valor: list | None) -> list:
         return [] if valor is None else valor
@@ -155,8 +163,9 @@ class MemoryUpdate(BaseModel):
         vigentes = {t.lower(): t for t in [*metadata.mentioned_technologies, *anadidas] if t.lower() not in descartadas_ahora}
         descartadas = {t.lower(): t for t in [*metadata.discarded_technologies, *self.technologies_discarded] if t.lower() not in vigentes}
 
-        hechos = [h for i, h in enumerate(metadata.additional_facts, start=1) if i not in self.facts_removed]
-        hechos += [h.strip()[:_MAX_CARACTERES_HECHO] for h in self.facts_added if h.strip()]
+        correcciones = {c.number: c.new_text for c in self.facts_corrected}
+        hechos = [correcciones.get(i, h) for i, h in enumerate(metadata.additional_facts, start=1)]
+        hechos = [h.strip()[:_MAX_CARACTERES_HECHO] for h in [*hechos, *self.facts_added] if h and h.strip()]
         sin_duplicados = list({h.lower(): h for h in hechos}.values())
 
         return ProjectMetadata(
