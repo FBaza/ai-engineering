@@ -18,7 +18,11 @@ A continuación tienes ejemplos de estimaciones previas bien formadas, de otro f
 Desglosa el trabajo por FASES (no por tareas sueltas ni componentes técnicos). Para cada fase indica la duración en semanas y un nivel de riesgo (low/medium/high). Lista los hitos visibles con la semana en la que ocurren. Indica la composición de equipo recomendada (roles y tamaño del equipo). Lista los bloqueantes conocidos que podrían retrasar el plan.
 </instructions>
 
+<answer>
+En `answer`, contesta directamente al último mensaje en 1 a 4 frases. No inventes motivos, reuniones ni datos: si algo no consta, dilo.
+</answer>
+
 <output_schema>
 Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:
-{"phases": [{"name": string, "weeks": number, "risk_level": "low"|"medium"|"high"}], "milestones": [{"name": string, "week": number}], "team_composition": {"roles": [string], "size": number}, "duration_weeks_range": [number, number], "blockers": [string]}
+{"answer": string, "phases": [{"name": string, "weeks": number, "risk_level": "low"|"medium"|"high"}], "milestones": [{"name": string, "week": number}], "team_composition": {"roles": [string], "size": number}, "duration_weeks_range": [number, number], "blockers": [string]}
 </output_schema>

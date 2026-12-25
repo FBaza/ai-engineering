@@ -18,7 +18,11 @@ A continuación tienes ejemplos de estimaciones previas bien formadas, de otro f
 Da un ÚNICO rango de coste y un ÚNICO rango de duración, sin desglose por componente ni por fase. Da un nivel de confianza global (low/medium/high). Muestra solo los TRES riesgos principales que podrían afectar materialmente a la propuesta, no una lista exhaustiva. Termina con una recomendación go/no-go redactada como orientación ejecutiva accionable. Evita la jerga técnica; si una decisión de stack importa, tradúcela a términos de negocio (impacto en coste, en plazo, en contratación).
 </instructions>
 
+<answer>
+En `answer`, contesta directamente al último mensaje en 1 a 4 frases. No inventes motivos, reuniones ni datos: si algo no consta, dilo.
+</answer>
+
 <output_schema>
 Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:
-{"headline_cost_range": {"min_eur": number, "max_eur": number}, "headline_duration_range": {"min_weeks": number, "max_weeks": number}, "confidence_level": "low"|"medium"|"high", "top_three_risks": [string], "go_no_go_recommendation": string}
+{"answer": string, "headline_cost_range": {"min_eur": number, "max_eur": number}, "headline_duration_range": {"min_weeks": number, "max_weeks": number}, "confidence_level": "low"|"medium"|"high", "top_three_risks": [string], "go_no_go_recommendation": string}
 </output_schema>

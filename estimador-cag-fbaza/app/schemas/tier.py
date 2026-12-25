@@ -31,13 +31,17 @@ class Tier(str, Enum):
     EXECUTIVE = "executive"
 
 
+class RespuestaPorPerfil(BaseModel):
+    answer: str = Field("", description="Respuesta directa al ultimo mensaje")
+
+
 class ComponentEstimate(BaseModel):
     name: str
     hours: float = Field(..., ge=0)
     notes: str | None = None
 
 
-class DeveloperEstimate(BaseModel):
+class DeveloperEstimate(RespuestaPorPerfil):
     """Salida para el tier 'developer': desglose tecnico por componente."""
 
     components: list[ComponentEstimate]
@@ -68,7 +72,7 @@ class PhaseEstimate(BaseModel):
     risk_level: Literal["low", "medium", "high"]
 
 
-class PmEstimate(BaseModel):
+class PmEstimate(RespuestaPorPerfil):
     """Salida para el tier 'pm': fases, hitos y composicion de equipo."""
 
     phases: list[PhaseEstimate]
@@ -88,7 +92,7 @@ class DurationRange(BaseModel):
     max_weeks: float = Field(..., ge=0)
 
 
-class ExecutiveEstimate(BaseModel):
+class ExecutiveEstimate(RespuestaPorPerfil):
     """Salida para el tier 'executive': cifras agregadas y recomendacion go/no-go."""
 
     headline_cost_range: CostRange

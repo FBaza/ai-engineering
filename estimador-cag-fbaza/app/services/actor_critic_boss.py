@@ -41,6 +41,7 @@ from app.config import get_settings
 from app.logging_config import get_logger
 from app.schemas.actor_critic_boss import ActorCriticBossTrace, ActorCriticIterationTrace, BossDecision, CriticFeedback
 from app.services import llm_wrapper
+from app.services.json_utils import extraer_primer_json
 from app.services.structured_generation import generar_json_validado
 
 logger = get_logger(componente="actor_critic_boss")
@@ -51,9 +52,14 @@ Criterios de evaluacion:
 - Aritmetica interna: ¿los rangos y totales son coherentes entre si y con las partes (fases/componentes/partidas) que los componen?
 - Completitud: ¿la estimacion cubre lo que la transcripcion original pide explicitamente? ¿falta algun componente o fase mencionado en la transcripcion?
 - Coherencia con los hechos del proyecto: ¿hay contradicciones con los hechos ya establecidos de la conversacion (nombre, equipo, tecnologias, alcance)?
-- Riesgos: ¿los riesgos identificados son razonables para el alcance descrito, o parecen genericos/ausentes?
+- Riesgos: si la estimacion los incluye, ¿son razonables para el alcance descrito?
+- Invenciones: ¿afirma algo (reuniones, decisiones, requisitos, motivos, sistemas previos) que no consta en el contexto? Es un problema "critical".
+- Cambios injustificados: si habia una estimacion vigente, ¿cambia tareas u horas que el ultimo mensaje no pide cambiar? Un presupuesto mayor no justifica mas horas. ¿Contradicen sus explicaciones las diferencias calculadas? Es un problema "critical".
+- Respuesta: si el usuario ha preguntado algo, ¿se le contesta?
 
-Transcripcion y contexto de la conversacion (prompt de usuario de este turno):
+Si la estimacion llega como lista de cambios ("changed", "added", "removed"), lo que no aparece se conserva igual: no lo trates como ausente.
+
+Contexto de la conversacion y mensaje del usuario en este turno:
 {context}
 
 Estimacion a evaluar:
@@ -64,6 +70,9 @@ Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto (sin texto adicio
 """
 
 _BOSS_PROMPT = """Eres el responsable de decidir que hacer con una estimacion de software que ha sido revisada por un critico. No generas una nueva estimacion desde cero: decides el siguiente paso.
+
+Contexto de la conversacion y mensaje del usuario:
+{context}
 
 Estimacion actual:
 {candidate_text}
@@ -128,8 +137,10 @@ def _run_boss(
     max_iteraciones: int,
     metadatos: dict,
     proveedor_preferido: str | None = None,
+    context: str = "",
 ) -> BossDecision:
     prompt = _BOSS_PROMPT.format(
+        context=context,
         candidate_text=candidate_text,
         critic_feedback_json=critica.model_dump_json(),
         iteration=iteracion,
@@ -167,6 +178,9 @@ def run_actor_critic_boss(
     es `None`, el Actor genera texto libre sin ninguna validacion. En ambos
     casos Critic y Boss funcionan igual (ven el candidato como texto).
 
+    `user_prompt`: todo lo que el Critic y el Boss necesitan para juzgar. Con solo el
+    mensaje del turno no podian detectar datos inventados ni cambios sin motivo.
+
     `proveedor_preferido`: se respeta en LAS TRES llamadas (Actor, Critic,
     Boss) y en todos los reintentos - no solo en la primera. Sin esto, elegir
     un proveedor en el panel lateral dejaba el resto del ciclo en el
@@ -202,7 +216,7 @@ def run_actor_critic_boss(
                 applied=True, iterations_used=iteracion, accepted_by="critic_clean", trace=trace
             )
 
-        decision = _run_boss(candidato_texto, critica, iteracion, max_iteraciones, metadatos, proveedor_preferido)
+        decision = _run_boss(candidato_texto, critica, iteracion, max_iteraciones, metadatos, proveedor_preferido, context=user_prompt)
         trace.append(
             ActorCriticIterationTrace(
                 iteration=iteracion, critic_issues=[issue.detail for issue in critica.issues], boss_action=decision.action
@@ -219,7 +233,7 @@ def run_actor_critic_boss(
             if decision.corrected_output:
                 if schema_cls is not None:
                     try:
-                        candidato_texto = schema_cls.model_validate_json(decision.corrected_output).model_dump_json()
+                        candidato_texto = schema_cls.model_validate_json(extraer_primer_json(decision.corrected_output)).model_dump_json()
                     except (ValidationError, ValueError) as exc:
                         # El Boss no produjo JSON valido: nos quedamos con el candidato
                         # anterior en vez de romper el turno por un fallo del propio Boss.

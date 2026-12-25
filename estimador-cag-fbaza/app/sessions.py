@@ -35,6 +35,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from app.config import get_settings
+from app.estimaciones import Version
 from app.schemas.tier import Tier
 
 # Vocabulario cerrado para la heuristica de `actualizar_metadata()` (ver
@@ -263,6 +264,10 @@ class Session(BaseModel):
     incrementa generate_session_estimation() (no generate_tiered_estimation()):
     el stress test de la Sesion 6 solo ejercita /estimate, no /estimate-tiered."""
 
+    versiones: list[Version] = Field(default_factory=list)
+    """Historial de la estimacion (ver app/estimaciones.py). Solo lo usa la respuesta
+    estructurada por formato; las vistas por perfil lo reciben como referencia."""
+
     memoria_llm_al_dia: bool = True
     """False si el extractor fallo en el ultimo turno: la memoria LLM sigue siendo
     valida, pero no recoge ese turno. Se muestra al usuario; antes fallaba en silencio."""
@@ -362,6 +367,7 @@ def crear_sesion(heredar_metadata_de: Session | None = None, tier: Tier | None =
     if heredar_metadata_de is not None:
         sesion.project_metadata_heuristica = heredar_metadata_de.project_metadata_heuristica.model_copy()
         sesion.project_metadata_llm = heredar_metadata_de.project_metadata_llm.model_copy()
+        sesion.versiones = list(heredar_metadata_de.versiones)
         sesion.metadata_source = heredar_metadata_de.metadata_source
         sesion.tier = heredar_metadata_de.tier
     if tier is not None:

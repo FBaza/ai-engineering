@@ -14,6 +14,7 @@ from typing import Any
 import streamlit as st
 
 from app.config import get_settings
+from app.estimaciones import Version
 from app.logging_config import configure_logging
 from app.prompts.loader import versiones_disponibles
 from app.schemas.estimation import ConversationTurnRequest, DetailLevel, OutputFormat, ProjectType, ReferenceProject
@@ -114,12 +115,42 @@ def pintar_supuestos(supuestos: list[str]) -> None:
             st.caption("Si alguno no es correcto, dilo en el siguiente mensaje.")
 
 
+def con_signo(valor: float) -> str:
+    return ("+" if valor > 0 else "−" if valor < 0 else "") + horas(abs(valor))
+
+
+def pintar_cambios(datos: dict) -> None:
+    antes = datos["previous_total_hours"]
+    if antes is None:
+        return
+    st.markdown(f"**Qué ha cambiado: {con_signo(datos['total_hours'] - antes)} horas** (de {horas(antes)} a {horas(datos['total_hours'])})")
+    if datos["changes"]:
+        st.table([
+            {"Tarea": c["name"], "Antes": horas(c["before"]), "Ahora": horas(c["after"]), "Cambio": con_signo(c["delta"]), "Motivo": c["reason"] or "—"}
+            for c in datos["changes"]
+        ])
+    elif datos["total_cost_eur"] != datos["previous_total_cost_eur"]:
+        st.caption("Las horas son las mismas; cambia la tarifa.")
+    else:
+        st.caption("Cambian la duración, los supuestos o los extras, no las horas.")
+
+
 def pintar_formato(datos: dict) -> None:
-    cifras([
-        ("Horas", horas(datos["total_hours"])),
-        ("Coste", f"{numero(datos['total_cost_eur'])} €"),
-        ("Semanas", rango(*datos['duration_weeks_range'])),
-    ])
+    if not datos["estimate_changed"]:
+        return  # una pregunta: basta con la respuesta
+    coste_antes = datos["previous_total_cost_eur"]
+    horas_antes = datos["previous_total_hours"]
+    columnas = st.columns(3)
+    columnas[0].metric(
+        "Horas", horas(datos["total_hours"]),
+        con_signo(datos["total_hours"] - horas_antes) if horas_antes not in (None, datos["total_hours"]) else None, delta_color="off",
+    )
+    columnas[1].metric(
+        "Coste", f"{numero(datos['total_cost_eur'])} €",
+        f"{con_signo(datos['total_cost_eur'] - coste_antes)} €" if coste_antes not in (None, datos["total_cost_eur"]) else None, delta_color="off",
+    )
+    columnas[2].metric("Semanas", rango(*datos["duration_weeks_range"]))
+    pintar_cambios(datos)
     filas = datos.get("phases") or datos.get("items")
     if filas:
         nombre = "Fase" if "phases" in datos else "Tarea"
@@ -128,9 +159,12 @@ def pintar_formato(datos: dict) -> None:
             | ({"Confianza": f"{f['confidence_pct']:.0f} %"} if "confidence_pct" in f else {})
             for f in filas
         ])
-    else:
+    if datos.get("text"):
         st.markdown(texto_seguro(datos["text"]))
     pintar_supuestos(datos["assumptions"])
+    if datos["optional_extras"]:
+        with st.container(border=True):
+            lista("Opcional, no incluido en el total", [f"{e['name']}: {horas(e['hours'])} horas" for e in datos["optional_extras"]])
 
 
 def pintar_developer(datos: dict) -> None:
@@ -164,6 +198,8 @@ def pintar_executive(datos: dict) -> None:
 
 def pintar_estimacion(vista: OutputFormat | Tier, datos: dict) -> None:
     pintores = {Tier.DEVELOPER: pintar_developer, Tier.PM: pintar_pm, Tier.EXECUTIVE: pintar_executive}
+    if datos.get("answer"):
+        st.markdown(texto_seguro(datos["answer"]))
     pintores.get(vista, pintar_formato)(datos)
 
 
@@ -212,6 +248,7 @@ def ficha_guardada() -> ProjectMetadata:
 def recuperar_conversacion() -> None:
     sesion = crear_sesion()
     sesion.project_metadata_llm = ficha_guardada()
+    sesion.versiones = [Version(**v) for v in estado.get("copia_versiones", [])]
     estado.sesion_id = sesion.session_id
     estado.fallido = None
 
@@ -330,7 +367,9 @@ ETIQUETAS = {
     "team_composition": "Equipo", "roles": "Perfiles", "size": "Personas", "blockers": "Posibles bloqueos",
     "headline_cost_range": "Coste (€)", "headline_duration_range": "Semanas", "min_eur": "mínimo", "max_eur": "máximo",
     "min_weeks": "mínimo", "max_weeks": "máximo", "confidence_level": "Confianza", "top_three_risks": "Principales riesgos",
-    "go_no_go_recommendation": "Recomendación",
+    "go_no_go_recommendation": "Recomendación", "answer": "Respuesta", "optional_extras": "Opcional, no incluido en el total",
+    "version": "Versión", "changes": "Qué ha cambiado", "before": "Antes", "after": "Ahora", "delta": "Cambio", "reason": "Motivo",
+    "previous_total_hours": "Horas de la versión anterior", "previous_total_cost_eur": "Coste de la versión anterior (€)",
 }
 
 
@@ -345,6 +384,9 @@ def valor_markdown(valor: Any) -> str:
 
 
 def datos_markdown(datos: dict) -> list[str]:
+    if datos.get("estimate_changed") is False:
+        return ["", datos["answer"], "", "*La estimación no cambia.*"]
+    datos = {k: v for k, v in datos.items() if k != "estimate_changed"}
     lineas = []
     for clave, valor in datos.items():
         titulo_campo = ETIQUETAS.get(clave, clave)
@@ -370,6 +412,8 @@ def conversacion_markdown(memoria: ProjectMetadata) -> str:
         else:
             lineas += ["", f"## Estimación · {VISTAS[turno['vista']]}", *datos_markdown(turno["datos"])]
             lineas += [f"\n> {aviso}" for aviso in turno["avisos"]]
+            revision = turno["revision"]
+            lineas += ["", "Revisión adicional: " + (RESULTADOS_REVISION.get(revision.accepted_by, revision.accepted_by) if revision else "no activada") + "."]
     lineas += [
         "", "---", "", "## Ficha del proyecto al descargar", "",
         f"- Proyecto: {memoria.project_name or '—'}",
@@ -458,12 +502,13 @@ interruptor.toggle("Modo técnico", key="tecnico")
 sesion_actual = obtener_sesion(estado.sesion_id)
 if sesion_actual is not None:
     estado.copia_ficha = sesion_actual.project_metadata_llm.model_dump()
+    estado.copia_versiones = [v.model_dump() for v in sesion_actual.versiones]
 columna_chat, columna_ficha = st.columns([2, 1], gap="large")
 
 with columna_chat:
     historial = st.container(height=680)
     if sesion_actual is None:
-        st.warning("El servidor se reinició. Puedes seguir con la misma ficha, pero no recordará los mensajes anteriores.")
+        st.warning("El servidor se reinició. Puedes seguir con la misma ficha y estimación, pero no recordará los mensajes anteriores.")
         conservar, desde_cero = st.columns(2)
         conservar.button("Seguir con la misma ficha", on_click=recuperar_conversacion, type="primary", width="stretch")
         desde_cero.button("Empezar de cero", on_click=nueva_conversacion, width="stretch")

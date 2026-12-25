@@ -14,17 +14,25 @@ wrapper).
 
 import json
 import uuid
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from datetime import datetime
 
 import structlog
 
 from app.config import Settings, get_settings
+from app.estimaciones import (
+    aplicar,
+    contexto_versiones,
+    esquema_actualizacion,
+    instruccion_actualizacion,
+    primera_version,
+    salida,
+)
 from app.logging_config import get_logger
 from app.prompts.loader import render_estimation_prompt, render_tier_prompt
 from app.schemas.actor_critic_boss import ActorCriticBossTrace
 from app.schemas.estimation import EstimationRequest, TurnObservation
-from app.schemas.structured_output import OUTPUT_FORMAT_SCHEMAS, instruccion_schema_json
+from app.schemas.structured_output import esquema_primer_turno, instruccion_primer_turno
 from app.schemas.tier import TIER_CONFIG, TieredEstimationRequest
 from app.services import llm_wrapper
 from app.services.cache_service import CacheService
@@ -223,11 +231,15 @@ def _generar_turno_conversacional(
     schema_cls: type | None,
     apply_actor_critic_boss: bool,
     proveedor_preferido: str | None = None,
+    al_responder: Callable[[str], str] | None = None,
 ) -> tuple[str, dict, ActorCriticBossTrace | None, dict]:
     """Paso compartido por generate_session_estimation() y generate_tiered_estimation():
     arma los mensajes (system + historial + turno nuevo), produce el candidato (con o sin
     schema, con o sin Actor-Critic-Boss) y actualiza historial + las dos memorias de la
     sesion. Devuelve `(texto_final, metadatos, traza_acb_o_None, info_memoria)`.
+
+    `al_responder`: convierte la respuesta en el texto que se guarda en el historial y
+    lee la memoria. Sin ella, se guarda tal cual.
 
     `turno_usuario`: lo que escribio el usuario, sin las etiquetas del prompt ni los
     proyectos de referencia (cuyas tecnologias no son las de este proyecto).
@@ -250,7 +262,7 @@ def _generar_turno_conversacional(
         texto_final, metadatos, acb_trace = run_actor_critic_boss(
             mensajes,
             max_tokens=MAX_TOKENS,
-            user_prompt=user_prompt,
+            user_prompt=_contexto_para_revisar(session, user_prompt),
             schema_cls=schema_cls,
             proveedor_preferido=proveedor_preferido,
         )
@@ -264,20 +276,33 @@ def _generar_turno_conversacional(
         metadatos = resultado_wrapper
         acb_trace = None
 
-    session.history.add_turn(user_prompt, texto_final)
+    texto_historial = al_responder(texto_final) if al_responder else texto_final
+    session.history.add_turn(user_prompt, texto_historial)
     # D-052 (revierte D-050): usuario + asistente, literal de la leccion - ver
     # el razonamiento en actualizar_metadata_heuristica() (app/sessions.py) y
     # actualizar_metadata_llm_extractor() (arriba en este archivo).
     session.project_metadata_heuristica = actualizar_metadata_heuristica(
-        session.project_metadata_heuristica, turno_usuario, texto_final
+        session.project_metadata_heuristica, turno_usuario, texto_historial
     )
     session.project_metadata_llm, info_memoria = actualizar_metadata_llm_extractor(
-        session.project_metadata_llm, turno_usuario, texto_final, proveedor_preferido=proveedor_preferido
+        session.project_metadata_llm, turno_usuario, texto_historial, proveedor_preferido=proveedor_preferido
     )
     session.memoria_llm_al_dia = info_memoria["ok"]
     session.updated_at = datetime.utcnow()
 
     return texto_final, metadatos, acb_trace, info_memoria
+
+
+def _contexto_para_revisar(session: Session, user_prompt: str) -> str:
+    """El revisor ve lo mismo que el modelo que responde; antes solo veia el ultimo mensaje."""
+    partes = [f"Ficha del proyecto:\n{_memoria_como_texto(session.metadata_activa())}"]
+    if session.versiones:
+        partes.append(contexto_versiones(session.versiones))
+    mensajes = [t.content for t in session.history.turns if t.role == "user"]
+    if mensajes:
+        partes.append("Mensajes anteriores del usuario:\n" + "\n".join(m[:1500] for m in mensajes))
+    partes.append(f"Mensaje de este turno:\n{user_prompt}")
+    return "\n\n".join(partes)
 
 
 def _turno_usuario(request: EstimationRequest | TieredEstimationRequest) -> str:
@@ -315,6 +340,9 @@ def generate_session_estimation(
     5. Se niega a continuar una sesion `archivada` (Politica 2 de "cuando
        olvidar", ver app/sessions.py): lanza SessionExpiredError.
 
+    Con `validar_formato`, el primer turno crea la estimacion y los siguientes solo
+    devuelven cambios que aplica app/estimaciones.py (D-069).
+
     `validar_formato` (D-049, revive D-041/D-042 - base, sin el pulido
     "wow"): si es True, la respuesta se fuerza y valida contra el schema de
     `app/schemas/structured_output.py` correspondiente a `request.output_format`
@@ -341,17 +369,43 @@ def generate_session_estimation(
         )
 
         schema_cls = None
-        if validar_formato:
-            schema_cls = OUTPUT_FORMAT_SCHEMAS[request.output_format]
-            system_prompt += instruccion_schema_json(request.output_format)
+        structured_output: dict | None = None
+        if validar_formato and session.versiones:
+            schema_cls = esquema_actualizacion(session.versiones[-1])
+            system_prompt += instruccion_actualizacion(session.versiones, request.output_format)
+        elif validar_formato:
+            schema_cls = esquema_primer_turno(request.output_format)
+            system_prompt += instruccion_primer_turno(request.output_format)
+
+        def registrar(texto_json: str) -> str:
+            """Guarda la version nueva y resume el turno para el historial: la estimacion
+            completa ya va en cada prompt, repetirla ahi solo gastaria tokens."""
+            nonlocal structured_output
+            respuesta = schema_cls.model_validate_json(texto_json)
+            if session.versiones:
+                version = aplicar(session.versiones[-1], respuesta, request.description)
+            else:
+                version = primera_version(respuesta.estimate, request.description) if respuesta.estimate else None
+            if version is not None:
+                session.versiones = [*session.versiones, version]
+            structured_output = salida(session.versiones, respuesta.answer, version is not None, request.output_format)
+            if version is None:
+                return respuesta.answer
+            tareas = "; ".join(t.name for t in version.tasks)
+            return f"{respuesta.answer}\n[Estimacion version {version.number}: {version.total_hours:g} h. Tareas: {tareas}]"
 
         texto_final, metadatos, acb_trace, info_memoria = _generar_turno_conversacional(
-            session, system_prompt, user_prompt, _turno_usuario(request), schema_cls, apply_actor_critic_boss, proveedor_preferido
+            session,
+            system_prompt,
+            user_prompt,
+            _turno_usuario(request),
+            schema_cls,
+            apply_actor_critic_boss,
+            proveedor_preferido,
+            al_responder=registrar if schema_cls is not None else None,
         )
 
-        structured_output = None
         if schema_cls is not None:
-            structured_output = schema_cls.model_validate_json(texto_final).model_dump()
             texto_mostrado = json.dumps(structured_output, indent=2, ensure_ascii=False)
         else:
             texto_mostrado = texto_final
@@ -439,6 +493,12 @@ def generate_tiered_estimation(
     request_id = uuid.uuid4().hex[:8]
     with session.turno_exclusivo(), structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id, tier=tier):
         system_prompt, user_prompt = render_tier_prompt(tier, request, project_metadata=session.metadata_activa())
+        if session.versiones:
+            system_prompt += (
+                "\n\n<current_estimate>\nEl usuario ya tiene esta estimacion. Tu respuesta es otra forma de verla: "
+                "usa las mismas cifras y tareas, salvo lo que pida cambiar en este mensaje.\n"
+                f"{contexto_versiones(session.versiones)}\n</current_estimate>"
+            )
 
         texto_final, metadatos, acb_trace, _ = _generar_turno_conversacional(
             session, system_prompt, user_prompt, _turno_usuario(request), schema_cls, apply_actor_critic_boss, proveedor_preferido

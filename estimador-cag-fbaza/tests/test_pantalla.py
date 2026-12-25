@@ -18,7 +18,7 @@ COMUN = {"total_hours": 1, "total_cost_eur": 1, "duration_weeks_range": [3, 5], 
 RESPUESTAS = {
     OutputFormat.PHASES_TABLE: COMUN | {"phases": [{"name": "API", "hours": 900, "cost_eur": 49500, "confidence_pct": 80}]},
     OutputFormat.LINE_ITEMS: COMUN | {"items": [{"name": "Login", "hours": 12.5, "cost_eur": 687.5}]},
-    OutputFormat.NARRATIVE: COMUN | {"text": "Cuesta entre $5 y $10"},
+    OutputFormat.NARRATIVE: COMUN | {"text": "Cuesta entre $5 y $10", "items": [{"name": "Login", "hours": 12, "cost_eur": 660}]},
     Tier.DEVELOPER: {
         "components": [{"name": "API", "hours": 40, "notes": None}],
         "technical_risks": ["Latencia"],
@@ -43,9 +43,14 @@ RESPUESTAS = {
 }
 
 
+def _primer_turno(vista: OutputFormat | Tier) -> str:
+    datos = RESPUESTAS[vista]
+    return json.dumps(datos if isinstance(vista, Tier) else {"answer": "Cabe en el presupuesto.", "estimate": datos})
+
+
 class LLMSimulado:
     def __init__(self) -> None:
-        self.respuesta = json.dumps(RESPUESTAS[OutputFormat.PHASES_TABLE])
+        self.respuesta = _primer_turno(OutputFormat.PHASES_TABLE)
         self.memoria = json.dumps({"project_name": "Ledger", "facts_added": ["Presupuesto: 30.000 EUR"]})
         self.error: Exception | None = None
         self.sistemas: list[str] = []
@@ -143,7 +148,7 @@ def test_cada_version_del_prompt_tiene_descripcion() -> None:
 
 @pytest.mark.parametrize("vista", list(RESPUESTAS), ids=lambda v: v.value)
 def test_todas_las_vistas_se_pintan(llm: LLMSimulado, vista: OutputFormat | Tier) -> None:
-    llm.respuesta = json.dumps(RESPUESTAS[vista])
+    llm.respuesta = _primer_turno(vista)
     at = _abrir()
     at.selectbox(key="vista").set_value(vista).run()
     _enviar(at, "Un sistema de facturacion")
@@ -166,6 +171,7 @@ def test_corregir_la_ficha_llega_a_la_siguiente_estimacion_sin_coste(llm: LLMSim
     assert "80.000 EUR" in _todo(at) and "30.000 EUR" not in _todo(at)
     assert len(llm.sistemas) == llamadas
     llm.memoria = "{}"
+    llm.respuesta = json.dumps({"answer": "Hecho"})
     _enviar(at, "Anade firma electronica")
     assert "80.000 EUR" in llm.sistemas[-1]
 
@@ -210,8 +216,10 @@ def test_si_el_servidor_se_reinicia_se_puede_descargar_y_seguir(llm: LLMSimulado
     _boton(at, "Seguir con la misma ficha").click().run()
     assert not at.exception
     assert "Ledger" in _todo(at) and len(at.metric) == 3
+    llm.respuesta = json.dumps({"answer": "Hecho"})
     _enviar(at, "Anade firma electronica")
     assert "30.000 EUR" in llm.sistemas[-1]
+    assert "[1] API: 900 h" in llm.sistemas[-1]  # la estimacion tambien sobrevive
 
 
 def test_nueva_conversacion_vacia_todo(llm: LLMSimulado) -> None:
@@ -220,3 +228,25 @@ def test_nueva_conversacion_vacia_todo(llm: LLMSimulado) -> None:
     assert not at.exception
     assert "Ledger" not in _todo(at)
     assert "Cuéntame qué quieres construir" in _todo(at)
+
+
+def test_una_pregunta_se_contesta_sin_repetir_ni_cambiar_la_estimacion(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    llm.respuesta = json.dumps({"answer": "Porque la conciliacion bancaria es compleja."})
+    _enviar(at, "Por que son tantas horas?")
+    assert "conciliacion bancaria es compleja" in _todo(at)
+    assert len(at.metric) == 3  # solo las del primer turno
+    assert "La estimación no cambia" in _descarga(at)
+
+
+def test_un_cambio_muestra_la_diferencia_y_los_extras_aparte(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    llm.respuesta = json.dumps({
+        "answer": "Anado el pago.",
+        "added": [{"name": "Pago online", "hours": 40, "confidence_pct": 80, "reason": "Pides pago con tarjeta"}],
+        "optional_extras": [{"name": "Formacion", "hours": 16}],
+    })
+    _enviar(at, "Anade pago con tarjeta")
+    texto = _todo(at)
+    assert at.metric[3].value == "940" and at.metric[3].delta == "+40"
+    assert "+40 horas" in texto and "Opcional, no incluido" in texto

@@ -28,11 +28,11 @@ Devuelve la estimación como un texto narrativo corrido, sin tablas ni listas nu
 
 <detail_level>
 {% if request.detail_level.value == "summary" %}
-Da un resumen breve: solo el desglose de alto nivel y los totales, sin descender a subtareas. Extensión máxima: 250 palabras. En un turno de seguimiento, da la estimación actualizada del conjunto en esa misma extensión, sin repetir lo ya explicado.
+Da un resumen breve: solo el desglose de alto nivel y los totales, sin descender a subtareas. Extensión máxima: 250 palabras. Respeta esa extensión también en los mensajes de seguimiento.
 {% elif request.detail_level.value == "medium" %}
-Da un desglose con un nivel de detalle intermedio: fases o partidas principales, sin descender a subtareas sueltas dentro de cada una. Extensión máxima: 500 palabras. En un turno de seguimiento, da la estimación actualizada del conjunto en esa misma extensión, sin repetir lo ya explicado.
+Da un desglose con un nivel de detalle intermedio: fases o partidas principales, sin descender a subtareas sueltas dentro de cada una. Extensión máxima: 500 palabras. Respeta esa extensión también en los mensajes de seguimiento.
 {% elif request.detail_level.value == "detailed" %}
-Da un desglose detallado. Además, para cada fase o partida, lista las asunciones por fase que hiciste al estimarla. Extensión máxima: 1000 palabras. En un turno de seguimiento, da la estimación actualizada del conjunto en esa misma extensión, sin repetir lo ya explicado.
+Da un desglose detallado. Además, para cada fase o partida, lista las asunciones por fase que hiciste al estimarla. Extensión máxima: 1000 palabras. Respeta esa extensión también en los mensajes de seguimiento.
 {% endif %}
 </detail_level>
 
