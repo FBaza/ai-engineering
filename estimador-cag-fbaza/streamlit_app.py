@@ -8,6 +8,7 @@ de memorias) solo aparece con el "Modo tecnico" encendido.
 """
 
 import asyncio
+from datetime import datetime
 from typing import Any
 
 import streamlit as st
@@ -306,6 +307,70 @@ def editar_ficha(sesion: Session) -> None:
             st.rerun()
 
 
+# --- Exportar -----------------------------------------------------------
+
+ETIQUETAS = {
+    "total_hours": "Horas", "total_cost_eur": "Coste (€)", "duration_weeks_range": "Semanas", "assumptions": "Supuestos sin confirmar",
+    "phases": "Fases", "items": "Tareas", "text": "Explicación", "name": "Nombre", "hours": "Horas", "cost_eur": "Coste (€)",
+    "confidence_pct": "Confianza (%)", "components": "Componentes", "notes": "Notas", "technical_risks": "Riesgos técnicos",
+    "stack_assumptions": "Supuestos sin confirmar", "uncertainty_drivers": "Qué puede cambiar la estimación",
+    "total_hours_range": "Horas", "weeks": "Semanas", "risk_level": "Riesgo", "milestones": "Hitos", "week": "Semana",
+    "team_composition": "Equipo", "roles": "Perfiles", "size": "Personas", "blockers": "Posibles bloqueos",
+    "headline_cost_range": "Coste (€)", "headline_duration_range": "Semanas", "min_eur": "mínimo", "max_eur": "máximo",
+    "min_weeks": "mínimo", "max_weeks": "máximo", "confidence_level": "Confianza", "top_three_risks": "Principales riesgos",
+    "go_no_go_recommendation": "Recomendación",
+}
+
+
+def valor_markdown(valor: Any) -> str:
+    if isinstance(valor, dict):
+        return ", ".join(f"{ETIQUETAS.get(k, k)}: {valor_markdown(v)}" for k, v in valor.items())
+    if isinstance(valor, (list, tuple)):
+        return "–".join(map(valor_markdown, valor)) if all(isinstance(v, (int, float)) for v in valor) else ", ".join(map(str, valor))
+    if isinstance(valor, (int, float)):
+        return horas(valor)
+    return "—" if valor is None else str(valor).replace("|", "/")
+
+
+def datos_markdown(datos: dict) -> list[str]:
+    lineas = []
+    for clave, valor in datos.items():
+        titulo_campo = ETIQUETAS.get(clave, clave)
+        if isinstance(valor, list) and valor and isinstance(valor[0], dict):
+            columnas = list(valor[0])
+            lineas += ["", f"**{titulo_campo}**", "", "| " + " | ".join(ETIQUETAS.get(c, c) for c in columnas) + " |"]
+            lineas += ["|" + "---|" * len(columnas)]
+            lineas += ["| " + " | ".join(valor_markdown(fila[c]) for c in columnas) + " |" for fila in valor]
+        elif isinstance(valor, list) and valor and isinstance(valor[0], str):
+            lineas += ["", f"**{titulo_campo}**", "", *[f"- {v}" for v in valor]]
+        elif valor not in ([], None):
+            lineas += ["", f"**{titulo_campo}:** {valor_markdown(valor)}"]
+    return lineas
+
+
+def conversacion_markdown(sesion: Session) -> str:
+    lineas = ["# Conversación con el estimador", "", f"Descargada el {datetime.now():%d/%m/%Y a las %H:%M}."]
+    for turno in estado.turnos:
+        if turno["rol"] == "user":
+            lineas += ["", "---", "", "## Mensaje", "", turno["texto"]]
+            if turno["archivos"]:
+                lineas += ["", "Adjuntos: " + ", ".join(turno["archivos"])]
+        else:
+            lineas += ["", f"## Estimación · {VISTAS[turno['vista']]}", *datos_markdown(turno["datos"])]
+            lineas += [f"\n> {aviso}" for aviso in turno["avisos"]]
+    memoria = sesion.project_metadata_llm
+    lineas += [
+        "", "---", "", "## Ficha del proyecto al descargar", "",
+        f"- Proyecto: {memoria.project_name or '—'}",
+        f"- Equipo: {memoria.assumed_team_size or '—'}",
+        f"- Alcance: {memoria.agreed_scope or '—'}",
+        f"- Tecnologías: {', '.join(memoria.mentioned_technologies) or '—'}",
+        f"- Descartadas: {', '.join(memoria.discarded_technologies) or '—'}",
+        "- Datos y requisitos:", *[f"  - {hecho}" for hecho in memoria.additional_facts],
+    ]
+    return "\n".join(lineas) + "\n"
+
+
 # --- Modo tecnico -------------------------------------------------------
 
 
@@ -442,6 +507,14 @@ with columna_ficha:
                 estado.editando = True
                 st.rerun()
         st.caption("Es lo que el estimador recuerda en cada respuesta. Corregirla no tiene coste.")
+    if sesion_actual is not None and estado.turnos:
+        st.download_button(
+            "⬇️ Descargar conversación",
+            conversacion_markdown(sesion_actual),
+            file_name=f"estimador-{datetime.now():%Y-%m-%d-%H%M}.md",
+            mime="text/markdown",
+            on_click="ignore",
+        )
     with st.popover("Nueva conversación"):
         st.write("Se borrarán de la pantalla la conversación y la ficha actuales.")
         st.button("Sí, empezar de cero", on_click=nueva_conversacion, key="confirmar_nueva")

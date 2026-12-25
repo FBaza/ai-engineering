@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from app.schemas.estimation import OutputFormat
@@ -95,6 +96,24 @@ def _todo(at: AppTest) -> str:
     return "\n".join(str(e.value) for tipo in (at.markdown, at.caption, at.warning, at.error, at.info) for e in tipo)
 
 
+def _descarga(at: AppTest) -> str:
+    """AppTest no expone el contenido del boton: se genera con la misma funcion de la pantalla."""
+    capturado: dict[str, str] = {}
+
+    def espia(etiqueta, contenido, **_kwargs):
+        capturado["texto"] = contenido
+        return False
+
+    original = st.download_button
+    st.download_button = espia
+    try:
+        at.run()
+    finally:
+        st.download_button = original
+    assert not at.exception
+    return capturado["texto"]
+
+
 def test_cifras_arriba_supuestos_aparte_y_ficha(llm: LLMSimulado) -> None:
     at = _enviar(_abrir(), "Un sistema de facturacion")
     assert [(m.label, m.value) for m in at.metric] == [("Horas", "900"), ("Coste", "49.500 €"), ("Semanas", "3–5")]
@@ -130,6 +149,9 @@ def test_todas_las_vistas_se_pintan(llm: LLMSimulado, vista: OutputFormat | Tier
     _enviar(at, "Un sistema de facturacion")
     assert len(at.metric) >= 2
     assert not at.error
+    descarga = _descarga(at)
+    assert "Un sistema de facturacion" in descarga and "Presupuesto: 30.000 EUR" in descarga
+    assert not [c for c in RESPUESTAS[vista] if f"**{c}" in descarga]  # sin nombres internos
     if vista is OutputFormat.NARRATIVE:
         assert "\\$5" in _todo(at)
 
