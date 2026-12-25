@@ -15,6 +15,8 @@ enunciado): nada de embeddings ni LLM-as-judge, match exacto
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -73,6 +75,18 @@ class CostBudgetMetric:
         )
 
 
+def normalizar_cifras(texto: str) -> str:
+    """'30.000', '30,000', '30k' y '30 mil' pasan a '30000': son el mismo hecho escrito de otra forma."""
+    texto = re.sub(r"(?<=\d)[.,\u00a0\u202f](?=\d{3}(?!\d))", "", texto.lower())
+    return re.sub(r"(?<![\d.,])(\d+)\s?(?:k|mil)\b", r"\g<1>000", texto)
+
+
+def contiene_hecho(hecho: str, texto: str) -> bool:
+    """Palabra completa: 'react' no casa con 'reactivo', ni '30000' con '130000'."""
+    patron = rf"(?<!\w){re.escape(normalizar_cifras(hecho))}(?!\w)"
+    return re.search(patron, normalizar_cifras(texto)) is not None
+
+
 class MemoryDriftMetric:
     """1.0 si `fact` aparece (case-insensitive) en alguno de los `where` de un
     snapshot de memoria de sesion; 0.0 si no.
@@ -91,7 +105,7 @@ class MemoryDriftMetric:
         self.where = where or ["summary", "anchors", "metadata"]
 
     def evaluate(self, session_snapshot: dict) -> MetricResult:
-        encontrado_en = [lugar for lugar in self.where if self.fact in str(session_snapshot.get(lugar, "")).lower()]
+        encontrado_en = [lugar for lugar in self.where if contiene_hecho(self.fact, str(session_snapshot.get(lugar, "")))]
         encontrado = bool(encontrado_en)
         detalle = (
             f"'{self.fact}' encontrado en {encontrado_en}"
@@ -99,3 +113,24 @@ class MemoryDriftMetric:
             else f"'{self.fact}' NO encontrado en ninguno de {self.where}"
         )
         return MetricResult("memory_drift", 1.0 if encontrado else 0.0, encontrado, detalle)
+
+
+def evaluar_hechos(fact_checks: list, turno: int, memorias: dict[str, dict]) -> dict[str, dict[str, bool]]:
+    """Evalua cada FactCheck vigente en `turno` sobre cada memoria POR SEPARADO.
+
+    `memorias`: {"heuristica": ProjectMetadata.model_dump(), "llm_extractor": ...}.
+    Mirarlas juntas ocultaba cual de las dos fallaba. True = la memoria cumple lo esperado.
+    """
+    resultado: dict[str, dict[str, bool]] = {}
+    for nombre, memoria in memorias.items():
+        resultado[nombre] = {}
+        for fc in fact_checks:
+            if turno < fc.introduced_at_turn or (fc.until_turn is not None and turno > fc.until_turn):
+                continue
+            contenido = memoria.get(fc.campo) if fc.campo else memoria
+            if fc.salvo_si_tambien and isinstance(contenido, list):
+                contenido = [c for c in contenido if not contiene_hecho(fc.salvo_si_tambien, str(c))]
+            texto = json.dumps(contenido, ensure_ascii=False)
+            encontrado = MemoryDriftMetric(fc.fact, where=["memoria"]).evaluate({"memoria": texto}).passed
+            resultado[nombre][f"{fc.fact}:{fc.esperado}"] = encontrado == (fc.esperado == "presente")
+    return resultado

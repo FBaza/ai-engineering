@@ -7,7 +7,10 @@ que falla, una con datos limite - por metrica, como pide el Paso 4 del enunciado
 
 from __future__ import annotations
 
-from evals.stress.metrics import CostBudgetMetric, LatencyBudgetMetric, MemoryDriftMetric
+import pytest
+
+from evals.stress.metrics import CostBudgetMetric, LatencyBudgetMetric, MemoryDriftMetric, contiene_hecho, evaluar_hechos
+from evals.stress.scenarios import SCENARIOS
 
 
 class TestLatencyBudgetMetric:
@@ -90,3 +93,52 @@ class TestMemoryDriftMetric:
         resultado = metrica.evaluate({"summary": "", "anchors": "", "metadata": '{"project_name": "Aurora"}'})
         assert resultado.passed is True
         assert resultado.details == "'aurora' encontrado en ['metadata']"
+
+
+@pytest.mark.parametrize(
+    ("hecho", "texto", "esperado"),
+    [
+        ("30000", "Presupuesto acordado: 30.000 EUR", True),
+        ("30000", "presupuesto de 30,000 euros", True),
+        ("30000", "unos 30k", True),
+        ("30000", "30 mil euros", True),
+        ("30000", "130.000 EUR", False),
+        ("30000", "30.0001", False),
+        ("react", "React, Node.js", True),
+        ("react", "mantenimiento reactivo", False),
+    ],
+)
+def test_contiene_hecho(hecho: str, texto: str, esperado: bool) -> None:
+    assert contiene_hecho(hecho, texto) is esperado
+
+
+def _checks(escenario_id: str) -> list:
+    return next(e.fact_checks for e in SCENARIOS if e.id == escenario_id)
+
+
+def test_evaluar_hechos_separa_las_dos_memorias() -> None:
+    memorias = {
+        "heuristica": {"mentioned_technologies": ["python"], "additional_facts": []},
+        "llm_extractor": {"mentioned_technologies": ["React"], "additional_facts": []},
+    }
+    resultado = evaluar_hechos(_checks("pivot"), 6, memorias)
+    assert resultado["heuristica"] == {"flutter:presente": False, "react:ausente": True}
+    assert resultado["llm_extractor"] == {"flutter:presente": False, "react:ausente": False}
+
+
+def test_react_en_un_hecho_historico_no_cuenta_como_tecnologia_vigente() -> None:
+    memorias = {"llm_extractor": {"mentioned_technologies": ["Flutter"], "additional_facts": ["Migrado desde React"]}}
+    assert evaluar_hechos(_checks("pivot"), 6, memorias)["llm_extractor"] == {"flutter:presente": True, "react:ausente": True}
+
+
+@pytest.mark.parametrize(
+    ("turno", "hechos", "esperado"),
+    [
+        (3, ["Presupuesto: 30.000 EUR"], {"30000:presente": True}),
+        (8, ["Presupuesto: 80.000 EUR (corregido, antes 30.000)"], {"80000:presente": True, "30000:ausente": True}),
+        (8, ["Presupuesto: 30.000 EUR"], {"80000:presente": False, "30000:ausente": False}),
+    ],
+)
+def test_presupuesto_corregido(turno: int, hechos: list[str], esperado: dict) -> None:
+    memorias = {"llm_extractor": {"additional_facts": hechos}}
+    assert evaluar_hechos(_checks("contradiction"), turno, memorias)["llm_extractor"] == esperado

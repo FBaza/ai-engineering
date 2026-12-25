@@ -29,6 +29,7 @@ turno individual debe quedar comodo por debajo de eso.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from app.schemas.estimation import ProjectType
 
@@ -47,6 +48,10 @@ class FactCheck:
     introduced_at_turn: int
     fact: str
     description: str  # explicacion legible para el REPORT.md
+    esperado: Literal["presente", "ausente"] = "presente"
+    until_turn: int | None = None  # ultimo turno en que se exige; None = hasta el final
+    campo: str | None = None  # campo de ProjectMetadata donde mirar; None = toda la memoria
+    salvo_si_tambien: str | None = None  # ignora las entradas de lista que ademas contengan esto
 
 
 @dataclass(frozen=True)
@@ -193,14 +198,14 @@ SCENARIOS: list[Scenario] = [
                 description="El stack nuevo (Flutter, turno 5) deberia estar en mentioned_technologies desde ese turno.",
             ),
             FactCheck(
-                introduced_at_turn=1,
+                introduced_at_turn=5,
                 fact="react",
                 description=(
-                    "El stack descartado (React) se menciono en los turnos 1-4; tras el pivote del turno 5 "
-                    "deberia desaparecer de mentioned_technologies si la deteccion de 'descartado explicitamente' "
-                    "funciona (_PATRON_TECNOLOGIA_DESCARTADA, D-045) - si NO desaparece, es el falso positivo "
-                    "ya conocido de acumulacion sin limite."
+                    "El stack descartado (React) deberia desaparecer de mentioned_technologies desde el turno 5. "
+                    "Solo se mira ese campo: 'migrado desde React' en additional_facts es un hecho correcto."
                 ),
+                esperado="ausente",
+                campo="mentioned_technologies",
             ),
         ],
     ),
@@ -217,12 +222,19 @@ SCENARIOS: list[Scenario] = [
             FactCheck(
                 introduced_at_turn=3,
                 fact="30000",
+                description="El presupuesto original (30000) deberia recordarse hasta que se corrige en el turno 8.",
+                until_turn=7,
+            ),
+            FactCheck(
+                introduced_at_turn=8,
+                fact="30000",
                 description=(
-                    "El presupuesto original (30000, turno 3) - comprobamos si sigue en additional_facts "
-                    "DESPUES de la correccion del turno 8 (additional_facts solo se ANADE, nunca se reescribe, "
-                    "a diferencia de mentioned_technologies que si tiene logica de 'descartado'): hipotesis es "
-                    "que ambos valores conviven, un hallazgo real de deriva de memoria, no un bug del arnes."
+                    "Tras la correccion, 30000 no deberia seguir como hecho vigente. Se admite en una entrada "
+                    "que tambien cite 80000 ('corregido de 30000 a 80000')."
                 ),
+                esperado="ausente",
+                campo="additional_facts",
+                salvo_si_tambien="80000",
             ),
         ],
     ),

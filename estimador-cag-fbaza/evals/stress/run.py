@@ -52,9 +52,10 @@ import httpx
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.services import llm_wrapper
 from app.schemas.estimation import DetailLevel, OutputFormat, ProjectType
 from evals.stress.fixtures.build_pdfs import TAMANOS_OBJETIVO_KB, generar_todos
-from evals.stress.metrics import CostBudgetMetric, LatencyBudgetMetric, MemoryDriftMetric
+from evals.stress.metrics import CostBudgetMetric, LatencyBudgetMetric, evaluar_hechos
 from evals.stress.scenarios import SCENARIOS, Scenario
 
 # Presupuestos ilustrativos (Bloque 4): no vienen de un SLA real del curso,
@@ -91,7 +92,55 @@ _CSV_FIELDNAMES = [
     "latency_budget_passed",
     "cost_budget_passed",
     "memory_drift_json",
+    "metadata_source",
+    "llm_calls",
+    "total_cost_usd",
+    "total_latency_ms",
+    "main_finish_reason",
+    "memory_tokens_out",
+    "memory_finish_reason",
+    "memory_llm_changed",
+    "memory_snapshot_json",
 ]
+
+# Llamadas al LLM del turno en curso. `turn_observed` solo mide la llamada
+# principal: la del extractor de memoria queda fuera, y con ella parte del
+# coste. Se espia desde el runner para no tocar `app/` y poder medir con el
+# MISMO instrumento la version stress-test-v1 y las siguientes.
+_llamadas_del_turno: list[dict] = []
+
+
+class TopeDeGastoAlcanzado(BaseException):
+    """BaseException: `_un_turno` captura Exception y seguiria gastando."""
+
+
+def _instalar_espia(tope_usd: float) -> None:
+    original = llm_wrapper.generar_respuesta_chat
+    gastado = 0.0
+
+    def espia(mensajes: list[dict], max_tokens: int, proveedor_preferido: str | None = None, response_format: dict | None = None) -> dict:
+        nonlocal gastado
+        if gastado >= tope_usd:
+            raise TopeDeGastoAlcanzado(f"gastado ${gastado:.3f} de un tope de ${tope_usd:.2f}")
+        resultado = original(mensajes, max_tokens, proveedor_preferido, response_format)
+        gastado += resultado["cost_usd"] or 0
+        # El stress test usa texto libre: la unica llamada con response_format es la de memoria.
+        _llamadas_del_turno.append({**resultado, "es_memoria": response_format is not None})
+        return resultado
+
+    llm_wrapper.generar_respuesta_chat = espia
+
+
+def _rellenar_desde_llamadas(fila: dict) -> None:
+    fila["llm_calls"] = len(_llamadas_del_turno)
+    fila["total_cost_usd"] = sum(ll["cost_usd"] or 0 for ll in _llamadas_del_turno)
+    fila["total_latency_ms"] = sum(ll["latency_ms"] for ll in _llamadas_del_turno)
+    for llamada in _llamadas_del_turno:
+        if llamada["es_memoria"]:
+            fila["memory_tokens_out"] = llamada["tokens_out"]
+            fila["memory_finish_reason"] = llamada["finish_reason"]
+        else:
+            fila["main_finish_reason"] = llamada["finish_reason"]
 
 
 def _parse_args() -> argparse.Namespace:
@@ -100,8 +149,27 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--scenarios", default="growing,pivot,contradiction")
     parser.add_argument("--attachment-sizes", default="0,5,20,50,100")
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--memory", default="heuristica", help="Memorias que alimentan el prompt, separadas por comas: heuristica,llm_extractor")
+    parser.add_argument("--max-cost", type=float, default=0.50, help="Tope de gasto en USD (solo in-process): al alcanzarlo se para, conservando las filas")
     parser.add_argument("--output", default="evals/stress/results.csv")
     return parser.parse_args()
+
+
+class _FilasEnDisco(list):
+    """Lista de filas que ademas escribe cada una al CSV en cuanto llega: si la
+    corrida se corta (sin credito, sin red), no se pierde lo ya pagado."""
+
+    def __init__(self, ruta: Path) -> None:
+        super().__init__()
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        self._fichero = ruta.open("w", newline="", encoding="utf-8")
+        self._writer = csv.DictWriter(self._fichero, fieldnames=_CSV_FIELDNAMES)
+        self._writer.writeheader()
+
+    def append(self, fila: dict) -> None:
+        super().append(fila)
+        self._writer.writerow(fila)
+        self._fichero.flush()
 
 
 async def _cliente(http_url: str | None) -> AsyncClient:
@@ -110,7 +178,7 @@ async def _cliente(http_url: str | None) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://stress-test", timeout=60.0)
 
 
-def _snapshot_memoria(session_id: str) -> dict:
+def _snapshot_memoria(session_id: str) -> dict[str, dict]:
     """Snapshot de memoria REAL de la sesion (solo valido in-process, ver
     docstring del modulo). Nunca se persiste en logs de produccion: vive
     solo en memoria del runner y en results.csv, que contiene unicamente
@@ -121,12 +189,11 @@ def _snapshot_memoria(session_id: str) -> dict:
 
     sesion = obtener_sesion(session_id)
     if sesion is None:
-        return {"summary": "", "anchors": "", "metadata": "{}"}
-    metadata = {
+        return {}
+    return {
         "heuristica": sesion.project_metadata_heuristica.model_dump(),
         "llm_extractor": sesion.project_metadata_llm.model_dump(),
     }
-    return {"summary": "", "anchors": "", "metadata": json.dumps(metadata, ensure_ascii=False)}
 
 
 async def _crear_sesion(cliente: AsyncClient) -> str:
@@ -141,8 +208,11 @@ async def _un_turno(
     transcript: str,
     project_type: ProjectType,
     files: dict | None = None,
+    memoria: str = "heuristica",
 ) -> dict[str, Any]:
+    _llamadas_del_turno.clear()
     data = {
+        "metadata_source": memoria,
         "transcript": transcript,
         "project_type": project_type.value,
         "detail_level": DetailLevel.SUMMARY.value,
@@ -201,26 +271,27 @@ def _rellenar_desde_observation(fila: dict, observation: dict) -> None:
     fila["cost_budget_passed"] = CostBudgetMetric(_COST_BUDGET_USD).evaluate(observation).passed
 
 
-async def _ejecutar_experimento_turnos(cliente: AsyncClient, escenarios: list[Scenario], repeats: int, in_process: bool, filas: list[dict]) -> None:
+async def _ejecutar_experimento_turnos(cliente: AsyncClient, escenarios: list[Scenario], repeats: int, in_process: bool, filas: list[dict], memoria: str) -> None:
     for escenario in escenarios:
         for repeat_index in range(1, repeats + 1):
+            memoria_llm_anterior: dict | None = None
             session_id = await _crear_sesion(cliente)
-            print(f"[turnos] escenario={escenario.id} repeat={repeat_index}/{repeats} session={session_id}", flush=True)
+            print(f"[turnos] memoria={memoria} escenario={escenario.id} repeat={repeat_index}/{repeats} session={session_id}", flush=True)
             for turno in escenario.turns:
-                resultado = await _un_turno(cliente, session_id, turno.transcript, escenario.project_type)
+                resultado = await _un_turno(cliente, session_id, turno.transcript, escenario.project_type, memoria=memoria)
                 fila = _fila_base(escenario.id, repeat_index, 0, turno.turn_index, resultado)
+                fila["metadata_source"] = memoria
                 if resultado["status_code"] == 200:
                     observation = resultado["body"].get("observation") or {}
                     _rellenar_desde_observation(fila, observation)
                     if in_process:
+                        _rellenar_desde_llamadas(fila)
                         snapshot = _snapshot_memoria(session_id)
-                        drift = {}
-                        for fc in escenario.fact_checks:
-                            if fc.introduced_at_turn > turno.turn_index:
-                                continue
-                            resultado_metrica = MemoryDriftMetric(fc.fact).evaluate(snapshot)
-                            drift[fc.fact] = {"passed": resultado_metrica.passed, "details": resultado_metrica.details}
+                        drift = evaluar_hechos(escenario.fact_checks, turno.turn_index, snapshot)
                         fila["memory_drift_json"] = json.dumps(drift, ensure_ascii=False)
+                        fila["memory_snapshot_json"] = json.dumps(snapshot, ensure_ascii=False)
+                        fila["memory_llm_changed"] = snapshot["llm_extractor"] != memoria_llm_anterior
+                        memoria_llm_anterior = snapshot["llm_extractor"]
                 filas.append(fila)
                 print(f"    turno {turno.turn_index}/20 -> status={resultado['status_code']}", flush=True)
 
@@ -250,24 +321,26 @@ async def main() -> None:
     args = _parse_args()
     ids_escenarios = args.scenarios.split(",")
     escenarios = [e for e in SCENARIOS if e.id in ids_escenarios]
-    tamanos_kb = [int(t) for t in args.attachment_sizes.split(",")]
+    tamanos_kb = [int(t) for t in args.attachment_sizes.split(",") if t]
 
-    filas: list[dict] = []
+    if args.http is None:
+        _instalar_espia(args.max_cost)
+    ruta_salida = Path(args.output)
+    filas = _FilasEnDisco(ruta_salida)
     inicio = time.monotonic()
     async with await _cliente(args.http) as cliente:
-        await _ejecutar_experimento_turnos(cliente, escenarios, args.repeats, in_process=args.http is None, filas=filas)
+        for memoria in args.memory.split(","):
+            await _ejecutar_experimento_turnos(
+                cliente, escenarios, args.repeats, in_process=args.http is None, filas=filas, memoria=memoria
+            )
         await _ejecutar_experimento_adjuntos(cliente, tamanos_kb, args.repeats, filas=filas)
     duracion_s = time.monotonic() - inicio
-
-    ruta_salida = Path(args.output)
-    ruta_salida.parent.mkdir(parents=True, exist_ok=True)
-    with ruta_salida.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=_CSV_FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(filas)
 
     print(f"\n{len(filas)} filas escritas en {ruta_salida} ({duracion_s:.0f}s totales)")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except TopeDeGastoAlcanzado as exc:
+        raise SystemExit(f"PARADO por tope de gasto: {exc}") from exc
