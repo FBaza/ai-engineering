@@ -50,6 +50,11 @@ VISTAS: dict[OutputFormat | Tier, str] = {
     Tier.PM: "Para el jefe de proyecto",
     Tier.EXECUTIVE: "Para dirección",
 }
+VERSIONES_PROMPT = {
+    "v1": "Original: instrucciones organizadas con etiquetas XML.",
+    "v2": "Mismo contenido que la v1, organizado con formato Markdown.",
+    "v3": "Recomendada: la v1, con respuestas más breves y sin volver a proponer tecnologías descartadas.",
+}
 NIVELES = {"low": "Bajo", "medium": "Medio", "high": "Alto"}
 RESULTADOS_REVISION = {
     "critic_clean": "sin problemas",
@@ -357,10 +362,14 @@ def panel_tecnico(sesion: Session) -> None:
         estado.proveedor = st.radio("Proveedor", con_clave, index=con_clave.index(actual), horizontal=True)
         versiones = versiones_disponibles()
         estado.version = st.radio(
-            "Versión del prompt (no afecta a las vistas por perfil)",
+            "Instrucciones que recibe el modelo (versión del prompt)",
             versiones,
             index=versiones.index(estado.get("version", DEFAULT_PROMPT_VERSION)),
-            horizontal=True,
+            captions=[VERSIONES_PROMPT.get(v, "Sin descripción.") for v in versiones],
+        )
+        st.caption(
+            "Se aplica a partir del siguiente mensaje. Las vistas para el equipo técnico, el jefe de proyecto "
+            "y dirección usan sus propias instrucciones, así que no cambian."
         )
 
 

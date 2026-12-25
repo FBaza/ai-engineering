@@ -114,6 +114,14 @@ def test_sin_modo_tecnico_no_aparece_nada_interno_y_con_el_si(llm: LLMSimulado) 
     assert any("system" in t.label for t in at.text_area)
 
 
+def test_cada_version_del_prompt_tiene_descripcion() -> None:
+    from app.prompts.loader import versiones_disponibles
+
+    codigo = Path(PANTALLA).read_text(encoding="utf-8")
+    bloque = codigo.split("VERSIONES_PROMPT = {")[1].split("}")[0]
+    assert not [v for v in versiones_disponibles() if f'"{v}":' not in bloque]
+
+
 @pytest.mark.parametrize("vista", list(RESPUESTAS), ids=lambda v: v.value)
 def test_todas_las_vistas_se_pintan(llm: LLMSimulado, vista: OutputFormat | Tier) -> None:
     llm.respuesta = json.dumps(RESPUESTAS[vista])
