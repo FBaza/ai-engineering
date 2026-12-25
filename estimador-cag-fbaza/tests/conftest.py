@@ -10,10 +10,13 @@ de por que pytest y no un CLI bespoke).
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+
+os.environ["RATE_LIMIT_PER_MINUTE"] = "0"  # la suite hace muchas peticiones seguidas
 
 _REPORT_PATH = Path(__file__).parent.parent / "evals" / "reports" / "golden_dataset_report.json"
 

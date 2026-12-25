@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     # No hay tarea en segundo plano: se comprueba de forma perezosa al
     # acceder a la sesion (ver obtener_sesion() en app/sessions.py).
     SESSION_TTL_HOURS: int = 24
+    # Archivada no es borrada (se puede heredar su memoria), pero tampoco eterna.
+    SESSION_RETENTION_HOURS: int = 168
+
+    # Clave que debe enviar el cliente en X-API-Key. Vacia = API abierta, solo para desarrollo local.
+    API_ACCESS_KEY: str | None = None
+    RATE_LIMIT_PER_MINUTE: int = 30  # por IP; 0 lo desactiva
 
     # Patron Actor-Critic-Boss (Sesion 5, L5): maximo de iteraciones
     # Actor<->Critic/Boss antes de aceptar la mejor version disponible (ver
@@ -67,6 +73,8 @@ class Settings(BaseSettings):
             raise ValueError("ANTHROPIC_API_KEY es obligatoria cuando LLM_PROVIDER=anthropic")
         if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
             raise ValueError("OPENAI_API_KEY es obligatoria cuando LLM_PROVIDER=openai")
+        if self.APP_ENV == "production" and len(self.API_ACCESS_KEY or "") < 16:
+            raise ValueError("API_ACCESS_KEY (16 caracteres o mas) es obligatoria cuando APP_ENV=production")
         return self
 
 

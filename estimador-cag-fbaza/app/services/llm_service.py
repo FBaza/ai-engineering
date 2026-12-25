@@ -104,7 +104,8 @@ def generate_estimation(
     with structlog.contextvars.bound_contextvars(request_id=request_id):
         system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
         settings = get_settings()
-        modelo = _modelo_principal(settings, proveedor_preferido)
+        # MAX_TOKENS entra en la clave: con otro maximo, la respuesta cacheada podria estar cortada.
+        modelo = f"{_modelo_principal(settings, proveedor_preferido)}|max_tokens={MAX_TOKENS}"
         cache = _obtener_cache()
 
         en_cache = cache.buscar(user_prompt, modelo, system_prompt)
@@ -498,7 +499,8 @@ def generate_estimation_streaming(
     try:
         system_prompt, user_prompt = render_estimation_prompt(request, version=prompt_version)
         settings = get_settings()
-        modelo = _modelo_principal(settings, proveedor_preferido)
+        # MAX_TOKENS entra en la clave: con otro maximo, la respuesta cacheada podria estar cortada.
+        modelo = f"{_modelo_principal(settings, proveedor_preferido)}|max_tokens={MAX_TOKENS}"
         cache = _obtener_cache()
         metadatos: dict = {}
 

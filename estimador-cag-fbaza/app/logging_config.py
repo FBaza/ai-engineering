@@ -17,9 +17,10 @@ material-lidr/plataforma/sesion-03/07-observabilidad-logging-trazabilidad-apunte
 """
 
 import logging
-import os
 
 import structlog
+
+from app.config import get_settings
 
 
 def configure_logging() -> None:
@@ -32,7 +33,9 @@ def configure_logging() -> None:
       herramientas de monitorizacion (Elasticsearch, Loki, CloudWatch...)
       esperan este formato para poder indexar y buscar en los logs.
     """
-    log_level = os.environ.get("LOG_LEVEL", "INFO").upper()
+    # get_settings(), no os.environ: los valores de .env no llegan al entorno del proceso.
+    settings = get_settings()
+    log_level = settings.LOG_LEVEL.upper()
 
     # Estos "processors" se aplican en orden a cada evento de log, uno
     # detras de otro, como una cadena de montaje: cada uno añade o cambia
@@ -55,7 +58,7 @@ def configure_logging() -> None:
         ),
     ]
 
-    if os.environ.get("APP_ENV") == "production":
+    if settings.APP_ENV == "production":
         processors = shared_processors + [structlog.processors.JSONRenderer()]
     else:
         # ConsoleRenderer: salida en color, pensada para leerla una persona

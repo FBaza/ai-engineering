@@ -16,7 +16,7 @@ services:
     image: redis:7-alpine
     container_name: estimador-cag-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"  # solo este equipo: la cache guarda estimaciones de clientes
     # Guarda los datos del cache en un volumen, para que no se pierdan si
     # se reinicia el contenedor (no es imprescindible - el cache tiene TTL
     # y se puede regenerar llamando al LLM otra vez - pero evita perder

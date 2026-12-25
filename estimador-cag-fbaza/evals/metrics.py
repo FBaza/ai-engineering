@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from evals.dataset import GoldenCase, Modo
+from evals.dataset import GoldenCase
 
 
 @dataclass
@@ -95,9 +95,9 @@ def arithmetic_consistency_metric(case: GoldenCase, payload: dict) -> MetricResu
     if case.mode in ("phases_table", "line_items"):
         filas = estructura.get("phases" if case.mode == "phases_table" else "items", [])
         suma_horas = sum(f["hours"] for f in filas)
-        suma_coste = sum(f["cost_usd"] for f in filas)
+        suma_coste = sum(f["cost_eur"] for f in filas)
         total_horas = estructura["total_hours"]
-        total_coste = estructura["total_cost_usd"]
+        total_coste = estructura["total_cost_eur"]
         # Tolerancia del 15%: redondeos del propio LLM al repartir el total
         # entre partes son esperables, un desfase mayor es un bug real.
         horas_ok = total_horas == 0 and suma_horas == 0 or abs(suma_horas - total_horas) <= 0.15 * max(total_horas, 1)
@@ -105,7 +105,7 @@ def arithmetic_consistency_metric(case: GoldenCase, payload: dict) -> MetricResu
         ok = horas_ok and coste_ok
         return MetricResult(
             nombre, 1.0 if ok else 0.0, ok,
-            f"suma_horas={suma_horas} vs total_hours={total_horas}; suma_coste={suma_coste} vs total_cost_usd={total_coste}",
+            f"suma_horas={suma_horas} vs total_hours={total_horas}; suma_coste={suma_coste} vs total_cost_eur={total_coste}",
         )
 
     if case.mode == "tier_developer":
@@ -145,12 +145,12 @@ def range_bounds_metric(case: GoldenCase, payload: dict) -> MetricResult:
 
     if case.mode in ("phases_table", "line_items"):
         ok_horas = case.expected_hours_range is None or _dentro_de_rango_generoso(estructura["total_hours"], case.expected_hours_range)
-        ok_coste = case.expected_cost_range is None or _dentro_de_rango_generoso(estructura["total_cost_usd"], case.expected_cost_range)
+        ok_coste = case.expected_cost_range is None or _dentro_de_rango_generoso(estructura["total_cost_eur"], case.expected_cost_range)
         ok = ok_horas and ok_coste
         return MetricResult(
             nombre, 1.0 if ok else 0.0, ok,
             f"total_hours={estructura['total_hours']} (esperado {case.expected_hours_range}), "
-            f"total_cost_usd={estructura['total_cost_usd']} (esperado {case.expected_cost_range})",
+            f"total_cost_eur={estructura['total_cost_eur']} (esperado {case.expected_cost_range})",
         )
 
     if case.mode == "tier_developer":

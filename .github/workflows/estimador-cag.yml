@@ -1,0 +1,41 @@
+name: estimador-cag
+
+on:
+  push:
+    paths: ["estimador-cag-fbaza/**", ".github/workflows/estimador-cag.yml"]
+  pull_request:
+    paths: ["estimador-cag-fbaza/**", ".github/workflows/estimador-cag.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: estimador-cag-fbaza
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Clave falsa a proposito: si una prueba intentara llamar al LLM, fallaria sin gastar.
+      ANTHROPIC_API_KEY: clave-falsa-ci
+      DEEPEVAL_TELEMETRY_OPT_OUT: "YES"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: estimador-cag-fbaza/uv.lock
+      - run: uv sync --frozen
+      - name: Errores de codigo
+        run: uvx ruff check --select E9,F .
+      - name: Pruebas sin LLM real
+        run: uv run --no-sync pytest -m "not integration and not eval and not llm_judge" -q
+      - name: Dependencias vulnerables
+        run: |
+          uv export --frozen --no-dev --no-emit-project -o "$RUNNER_TEMP/requirements.txt" > /dev/null
+          # pillow 13.0.0 es la ultima publicada y no hay version corregida (25/12/2026).
+          # El fallo esta en ImageMath, que esta aplicacion no usa. Quitar la excepcion con pillow 13.1.
+          uvx pip-audit --ignore-vuln CVE-2026-137940 --disable-pip --require-hashes -r "$RUNNER_TEMP/requirements.txt"

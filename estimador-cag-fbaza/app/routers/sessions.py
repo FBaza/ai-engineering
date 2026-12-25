@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas.estimation import ConversationTurnRequest, DetailLevel, EstimationResponse, OutputFormat, ProjectType
+from app.routers.estimations import error_502
 from app.schemas.tier import Tier, TieredEstimationRequest, TieredEstimationResponse
 from app.services.attachments import BloqueAdjuntos, construir_bloque_adjuntos
 from app.services.llm_service import (
@@ -17,7 +18,7 @@ from app.services.llm_service import (
     generate_session_estimation,
     generate_tiered_estimation,
 )
-from app.sessions import MetadataSource, SessionBusyError, SessionExpiredError, crear_sesion, obtener_sesion
+from app.sessions import MetadataSource, SessionBusyError, SessionExpiredError, borrar_sesion, crear_sesion, obtener_sesion
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
 
@@ -56,6 +57,13 @@ async def create_session(
     sesion_previa = obtener_sesion(heredar_de) if heredar_de else None
     sesion = crear_sesion(heredar_metadata_de=sesion_previa)
     return {"session_id": sesion.session_id}
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+async def delete_session(session_id: str) -> None:
+    """Borra el historial y la memoria de una sesion."""
+    if not borrar_sesion(session_id):
+        raise HTTPException(status_code=404, detail="No existe esa sesion")
 
 
 @router.post("/sessions/{session_id}/estimate", response_model=EstimationResponse)
@@ -144,7 +152,7 @@ async def estimate_in_session(
     except ValueError as exc:
         raise _error_422(exc) from exc
     except LLMServiceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise error_502(exc) from exc
 
     return EstimationResponse(**resultado, attachments_truncated=adjuntos.recortado)
 
@@ -201,6 +209,6 @@ async def estimate_tiered_in_session(
     except ValueError as exc:
         raise _error_422(exc) from exc
     except LLMServiceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise error_502(exc) from exc
 
     return TieredEstimationResponse(**resultado, attachments_truncated=adjuntos.recortado)

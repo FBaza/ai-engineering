@@ -5,10 +5,20 @@ from fastapi import APIRouter, HTTPException, Query
 from sse_starlette.sse import EventSourceResponse
 from starlette.concurrency import run_in_threadpool
 
+from app.logging_config import get_logger
 from app.schemas.estimation import EstimationRequest, EstimationResponse
 from app.services.llm_service import DEFAULT_PROMPT_VERSION, LLMServiceError, generate_estimation, generate_estimation_streaming
 
 router = APIRouter(prefix="/api/v1", tags=["estimations"])
+logger = get_logger(componente="api")
+
+_ERROR_PROVEEDOR = "El proveedor de IA no ha podido responder. Intentalo de nuevo en unos minutos."
+
+
+def error_502(exc: LLMServiceError) -> HTTPException:
+    """El detalle del proveedor puede llevar datos de la cuenta: va al log, no al cliente."""
+    logger.error("llm_service_error", error=str(exc))
+    return HTTPException(status_code=502, detail=_ERROR_PROVEEDOR)
 
 
 @router.post("/estimate", response_model=EstimationResponse)
@@ -35,7 +45,7 @@ def create_estimation(
         # render_estimation_prompt() lanza ValueError si la version no existe.
         raise HTTPException(status_code=422, detail=str(exc))
     except LLMServiceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise error_502(exc) from exc
 
     return EstimationResponse(**resultado)
 
@@ -74,7 +84,10 @@ async def create_estimation_stream(
                 # y lo añade a la pantalla en cuanto llega, sin esperar a
                 # que la respuesta termine entera.
                 yield {"event": "estimation_chunk", "data": trozo}
-        except (LLMServiceError, ValueError) as exc:
+        except LLMServiceError as exc:
+            yield {"event": "estimation_error", "data": error_502(exc).detail}
+            return
+        except ValueError as exc:
             yield {"event": "estimation_error", "data": str(exc)}
             return
 

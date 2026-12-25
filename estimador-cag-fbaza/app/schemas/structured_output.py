@@ -15,40 +15,62 @@ coste y confidence_pct"; `line_items`, "partidas con horas y coste
 individuales"; `narrative`, "texto narrativo corrido".
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.estimation import OutputFormat
+
+
+class ResumenEstimacion(BaseModel):
+    """Lo comun a los tres formatos: las cifras que se ven arriba y lo que el modelo ha supuesto."""
+
+    total_hours: float = Field(..., ge=0)
+    total_cost_eur: float = Field(..., ge=0)
+    duration_weeks_range: tuple[float, float]
+    assumptions: list[str] = Field(..., description="Lo que el modelo supone y el usuario no ha confirmado")
+
+    @model_validator(mode="after")
+    def _duracion_en_orden(self) -> "ResumenEstimacion":
+        self.duration_weeks_range = (min(self.duration_weeks_range), max(self.duration_weeks_range))
+        return self
 
 
 class PhaseRow(BaseModel):
     name: str
     hours: float = Field(..., ge=0)
-    cost_usd: float = Field(..., ge=0)
+    cost_eur: float = Field(..., ge=0)
     confidence_pct: float = Field(..., ge=0, le=100)
 
 
-class PhasesTableEstimate(BaseModel):
-    phases: list[PhaseRow]
-    total_hours: float = Field(..., ge=0)
-    total_cost_usd: float = Field(..., ge=0)
+class PhasesTableEstimate(ResumenEstimacion):
+    phases: list[PhaseRow] = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def _totales(self) -> "PhasesTableEstimate":
+        return _recalcular_totales(self, self.phases)
 
 
 class LineItem(BaseModel):
     name: str
     hours: float = Field(..., ge=0)
-    cost_usd: float = Field(..., ge=0)
+    cost_eur: float = Field(..., ge=0)
 
 
-class LineItemsEstimate(BaseModel):
-    items: list[LineItem]
-    total_hours: float = Field(..., ge=0)
-    total_cost_usd: float = Field(..., ge=0)
+class LineItemsEstimate(ResumenEstimacion):
+    items: list[LineItem] = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def _totales(self) -> "LineItemsEstimate":
+        return _recalcular_totales(self, self.items)
 
 
-class NarrativeEstimate(BaseModel):
-    """Incluso el formato narrativo se valida: solo garantiza que `text` llega, pero
-    cierra la puerta a que el LLM devuelva, p. ej., una lista o una tabla por error."""
+def _recalcular_totales(estimacion, filas: list):
+    """La suma la hace el codigo: un LLM se equivoca sumando, y el total se ve en grande."""
+    estimacion.total_hours = round(sum(f.hours for f in filas), 1)
+    estimacion.total_cost_eur = round(sum(f.cost_eur for f in filas), 2)
+    return estimacion
 
+
+class NarrativeEstimate(ResumenEstimacion):
     text: str = Field(..., min_length=1)
 
 
@@ -61,16 +83,18 @@ OUTPUT_FORMAT_SCHEMAS: dict[OutputFormat, type[BaseModel]] = {
 # Instrucciones de formato JSON por schema, en lenguaje natural (igual que ya
 # se hace en app/prompts/tier/*.j2): mas fiable con Anthropic via litellm que
 # pasar el `model_json_schema()` completo como "json_schema" (ver D-047).
+_RESUMEN_HINT = '"total_hours": number, "total_cost_eur": number, "duration_weeks_range": [number, number], "assumptions": [string]}'
+
 _FORMAT_HINTS: dict[OutputFormat, str] = {
     OutputFormat.PHASES_TABLE: (
-        '{"phases": [{"name": string, "hours": number, "cost_usd": number, "confidence_pct": number}], '
-        '"total_hours": number, "total_cost_usd": number}'
+        '{"phases": [{"name": string, "hours": number, "cost_eur": number, "confidence_pct": number}], '
+        + _RESUMEN_HINT
     ),
     OutputFormat.LINE_ITEMS: (
-        '{"items": [{"name": string, "hours": number, "cost_usd": number}], '
-        '"total_hours": number, "total_cost_usd": number}'
+        '{"items": [{"name": string, "hours": number, "cost_eur": number}], '
+        + _RESUMEN_HINT
     ),
-    OutputFormat.NARRATIVE: '{"text": string}',
+    OutputFormat.NARRATIVE: '{"text": string, ' + _RESUMEN_HINT,
 }
 
 
@@ -80,5 +104,7 @@ def instruccion_schema_json(output_format: OutputFormat) -> str:
         "\n\n<output_schema>\n"
         "Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:\n"
         f"{_FORMAT_HINTS[output_format]}\n"
+        "Todos los costes en euros. En assumptions, como máximo 6 frases breves con lo que has supuesto por tu "
+        "cuenta (equipo, tecnología, alcance, tarifas...). No incluyas ahí nada que haya dicho el usuario.\n"
         "</output_schema>"
     )

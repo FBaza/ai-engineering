@@ -309,3 +309,30 @@ def test_todas_las_versiones_de_prompt_incluyen_los_adjuntos(version: str) -> No
     )
     _system, user = render_estimation_prompt(request, version=version)
     assert "CONTENIDO-ADJUNTO" in user
+
+
+# --- Respuesta estructurada
+
+
+def test_los_totales_los_suma_el_codigo_y_la_duracion_va_en_orden() -> None:
+    from app.schemas.structured_output import PhasesTableEstimate
+
+    fase = {"name": "API", "hours": 10, "cost_eur": 550, "confidence_pct": 80}
+    estimacion = PhasesTableEstimate(
+        phases=[fase, fase], total_hours=999, total_cost_eur=1, duration_weeks_range=(5, 3), assumptions=[]
+    )
+    assert (estimacion.total_hours, estimacion.total_cost_eur) == (20, 1100)
+    assert estimacion.duration_weeks_range == (3, 5)
+
+
+def test_la_edicion_manual_de_la_ficha_llega_al_prompt() -> None:
+    from app.sessions import crear_sesion
+
+    sesion = crear_sesion()
+    sesion.editar_memoria("Ledger", 2, "", ["Python", " "], ["Presupuesto: 80.000 EUR", ""])
+    assert sesion.metadata_activa().additional_facts == ["Presupuesto: 80.000 EUR"]
+    request = ConversationTurnRequest(
+        description="ok", project_type="web_saas", detail_level="summary", output_format="narrative"
+    )
+    system, _user = render_estimation_prompt(request, version="v3", project_metadata=sesion.metadata_activa())
+    assert "80.000 EUR" in system

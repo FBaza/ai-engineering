@@ -239,7 +239,7 @@ class Session(BaseModel):
     history: ConversationHistory = Field(default_factory=ConversationHistory)
     project_metadata_heuristica: ProjectMetadata = Field(default_factory=ProjectMetadata)
     project_metadata_llm: ProjectMetadata = Field(default_factory=ProjectMetadata)
-    metadata_source: MetadataSource = "heuristica"
+    metadata_source: MetadataSource = "llm_extractor"
     tier: Tier = Tier.DEVELOPER
     """Patron 'tier' (Sesion 5, L3, D-047): que perfil de salida estructurada
     usa generate_tiered_estimation() (ver app/services/llm_service.py). Vive
@@ -279,6 +279,25 @@ class Session(BaseModel):
         finally:
             self._turno_en_curso.release()
 
+    def editar_memoria(
+        self,
+        project_name: str,
+        assumed_team_size: int | None,
+        agreed_scope: str,
+        mentioned_technologies: list[str],
+        additional_facts: list[str],
+    ) -> None:
+        """Lo que el usuario corrige a mano en la ficha. Sin llamada al LLM."""
+        with self.turno_exclusivo():
+            self.project_metadata_llm = ProjectMetadata(
+                project_name=project_name.strip() or None,
+                assumed_team_size=assumed_team_size or None,
+                agreed_scope=agreed_scope.strip() or None,
+                mentioned_technologies=[t.strip() for t in mentioned_technologies if t.strip()],
+                additional_facts=[h.strip()[:_MAX_CARACTERES_HECHO] for h in additional_facts if h.strip()][:MAX_HECHOS],
+                discarded_technologies=self.project_metadata_llm.discarded_technologies,
+            )
+
     def metadata_activa(self) -> ProjectMetadata:
         """La memoria que de verdad alimenta el prompt, segun `metadata_source`."""
         if self.metadata_source == "llm_extractor":
@@ -314,6 +333,17 @@ class SessionExpiredError(Exception):
 _sesiones: dict[str, Session] = {}
 
 
+def _purgar_sesiones_antiguas() -> None:
+    limite = datetime.utcnow() - timedelta(hours=get_settings().SESSION_RETENTION_HOURS)
+    for session_id in [i for i, s in list(_sesiones.items()) if s.updated_at < limite]:
+        _sesiones.pop(session_id, None)
+
+
+def borrar_sesion(session_id: str) -> bool:
+    """Elimina historial y memoria (derecho de supresion). False si no existia."""
+    return _sesiones.pop(session_id, None) is not None
+
+
 def crear_sesion(heredar_metadata_de: Session | None = None, tier: Tier | None = None) -> Session:
     """Crea una sesion nueva, vacia de historial.
 
@@ -327,6 +357,7 @@ def crear_sesion(heredar_metadata_de: Session | None = None, tier: Tier | None =
     `tier` (opcional): fuerza el tier de la sesion nueva, por encima de lo
     heredado si se pasan ambos.
     """
+    _purgar_sesiones_antiguas()
     sesion = Session()
     if heredar_metadata_de is not None:
         sesion.project_metadata_heuristica = heredar_metadata_de.project_metadata_heuristica.model_copy()
