@@ -1,18 +1,6 @@
-"""Schemas de 'structured output' por formato (Sesion 4, D-041/D-042, base retomada el 2026-12-20, D-049).
-
-QUE PROBLEMA RESUELVE
-Desde la Sesion 4, `output_format` (phases_table/line_items/narrative) es solo
-una INSTRUCCION en el prompt (ver app/prompts/estimation/v1/system.j2,
-bloque <output_format>): el LLM la sigue por buena voluntad, pero nada la
-hace cumplir. Es exactamente el hueco que se aparco en D-041 ("structured
-output con Instructor") tras el directo de la Sesion 4 - aqui se retoma la
-pieza base (schema + validacion + reintento), sin el pulido visual del plan
-"wow" de D-042, que sigue aparcado en BACKLOG.md.
-
-Un schema Pydantic por formato, mas fiel al propio texto del prompt que a
-una generalizacion artificial: `phases_table` ya pedia "fases con horas,
-coste y confidence_pct"; `line_items`, "partidas con horas y coste
-individuales"; `narrative`, "texto narrativo corrido".
+"""Esquemas de la respuesta por formato (D-049). El texto que los pide al modelo esta en
+app/prompts/structured_output/: hasta v3, una estimacion completa por turno; desde v4,
+una respuesta y, si procede, la estimacion (D-069).
 """
 
 from pydantic import BaseModel, Field, create_model, model_validator
@@ -85,22 +73,16 @@ OUTPUT_FORMAT_SCHEMAS: dict[OutputFormat, type[BaseModel]] = {
     OutputFormat.NARRATIVE: NarrativeEstimate,
 }
 
-# Instrucciones de formato JSON por schema, en lenguaje natural (igual que ya
-# se hace en app/prompts/tier/*.j2): mas fiable con Anthropic via litellm que
-# pasar el `model_json_schema()` completo como "json_schema" (ver D-047).
-_RESUMEN_HINT = '"total_hours": number, "total_cost_eur": number, "duration_weeks_range": [number, number], "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]}'
 
-_FORMAT_HINTS: dict[OutputFormat, str] = {
-    OutputFormat.PHASES_TABLE: (
-        '{"phases": [{"name": string, "hours": number, "cost_eur": number, "confidence_pct": number}], '
-        + _RESUMEN_HINT
-    ),
-    OutputFormat.LINE_ITEMS: (
-        '{"items": [{"name": string, "hours": number, "cost_eur": number}], '
-        + _RESUMEN_HINT
-    ),
-    OutputFormat.NARRATIVE: '{"text": string, "items": [{"name": string, "hours": number, "cost_eur": number}], ' + _RESUMEN_HINT,
-}
+class NarrativaSinTareas(ResumenEstimacion):
+    """La narrativa hasta v3: el total no se puede comprobar porque no lleva tareas."""
+
+    text: str = Field(..., min_length=1)
+
+
+def esquema_estimacion_completa(output_format: OutputFormat) -> type[BaseModel]:
+    """Lo que piden v1, v2 y v3 en cada turno."""
+    return NarrativaSinTareas if output_format is OutputFormat.NARRATIVE else OUTPUT_FORMAT_SCHEMAS[output_format]
 
 
 def esquema_primer_turno(output_format: OutputFormat) -> type[BaseModel]:
@@ -108,22 +90,4 @@ def esquema_primer_turno(output_format: OutputFormat) -> type[BaseModel]:
         f"PrimerTurno{OUTPUT_FORMAT_SCHEMAS[output_format].__name__}",
         answer=(str, Field(..., min_length=1)),
         estimate=(OUTPUT_FORMAT_SCHEMAS[output_format] | None, None),
-    )
-
-
-def instruccion_primer_turno(output_format: OutputFormat) -> str:
-    """Bloque que se añade al system prompt cuando se pide validar_formato=True y aún no hay estimación."""
-    texto = "- text: explica la estimación sin repetir las cifras, que se muestran aparte.\n" if output_format is OutputFormat.NARRATIVE else ""
-    return (
-        "\n\n<output_schema>\n"
-        "Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:\n"
-        f'{{"answer": string, "estimate": {_FORMAT_HINTS[output_format]} o null}}\n'
-        "- answer: respuesta directa al mensaje, en 1 a 4 frases. Si el usuario da un presupuesto o un plazo, di si la estimación cabe.\n"
-        "- estimate: null solo si el mensaje no describe ningún proyecto que se pueda estimar.\n"
-        "- Todos los costes en euros.\n"
-        "- assumptions: como máximo 6 frases breves con lo que has supuesto por tu cuenta. Nada que haya dicho el usuario.\n"
-        "- optional_extras: lo que recomendarías y el usuario no ha pedido. "
-        "No lo incluyas en las tareas ni en el total.\n"
-        f"{texto}"
-        "</output_schema>"
     )

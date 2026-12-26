@@ -1,16 +1,13 @@
-"""Carga y renderiza las plantillas Jinja2 de prompts, versionadas por carpeta.
+"""Unico punto donde el codigo toca las plantillas de prompts (norma P3 de NORMAS.md).
 
-QUE PROBLEMA RESUELVE
-Antes (Sesion 2-3), el system prompt era un f-string dentro de
-llm_service.py: cualquier cambio de redaccion obligaba a tocar codigo y
-desplegar, y no habia forma de comparar dos redacciones a la vez. Aqui el
-prompt vive en archivos `.j2` versionados (`estimation/v1/`,
-`estimation/v2/`...), y este modulo solo sabe "coger la version X y
-rellenarla con los datos de esta peticion". Cambiar de v1 a v2 es cambiar
-un parametro, no tocar codigo.
+    app/prompts/<caso de uso>/<version>/<plantilla>.j2
 
-Ver la leccion de plantillas de prompts de la Sesion 4
-(material-lidr/plataforma/sesion-04/02-que-son-las-plantillas-de-prompts-apunte.md).
+Un caso de uso solo tiene carpeta para las versiones en las que cambio: al pedir
+v3, cada caso usa su version mas alta que no pase de v3. Asi una mejora en v4
+nunca altera lo que recibe el modelo con v3.
+
+Las versiones cerradas no se editan: tests/test_normas.py comprueba su huella
+(evals/versiones_prompt.json). Un cambio va siempre en una version nueva.
 """
 
 import hashlib
@@ -25,114 +22,90 @@ from app.sessions import ProjectMetadata
 
 logger = get_logger(componente="prompt_loader")
 
-_PROMPTS_DIR = Path(__file__).parent / "estimation"
-_TIER_PROMPTS_DIR = Path(__file__).parent / "tier"
-_TIER_SHARED_DIR = _PROMPTS_DIR / "v1"  # reutiliza examples.j2 y user.j2 de v1 (ver _entorno_tier())
+DEFAULT_PROMPT_VERSION = "v3"
+
+_PROMPTS_DIR = Path(__file__).parent
+_COMPARTIDAS = "shared"
+
+
+def _versiones(caso: str) -> list[str]:
+    return sorted((p.name for p in (_PROMPTS_DIR / caso).iterdir() if p.is_dir()), key=lambda v: int(v[1:]))
 
 
 def versiones_disponibles() -> list[str]:
-    return sorted(p.name for p in _PROMPTS_DIR.iterdir() if p.is_dir())
+    return _versiones("estimation")
+
+
+def _hasta(caso: str, version: str) -> list[str]:
+    """Versiones de `caso` que no pasan de `version`, de la mas alta a la mas baja."""
+    # Lista cerrada: la version llega del cliente y podria ser '..'.
+    if version not in versiones_disponibles():
+        raise ValueError(f"No existe esa version de prompt. Disponibles: {', '.join(versiones_disponibles())}")
+    return [v for v in reversed(_versiones(caso)) if int(v[1:]) <= int(version[1:])]
 
 
 @lru_cache
-def _entorno(version: str) -> Environment:
-    """Un Environment de Jinja2 por version de prompt, creado una sola vez.
-
-    FileSystemLoader busca los `.j2` SOLO dentro de la carpeta de esa
-    version: asi `{% include "examples.j2" %}` en `system.j2` siempre
-    encuentra el `examples.j2` de la MISMA version, nunca el de otra.
-
-    StrictUndefined: si una plantilla referencia una variable que no se le
-    paso en el contexto (p. ej. un typo entre el nombre en el `.j2` y el
-    nombre real), Jinja2 lanza un error en el momento de renderizar en vez
-    de escribir un hueco en blanco en el prompt sin que nadie lo note.
-    """
-    carpeta_version = _PROMPTS_DIR / version
-    # Lista cerrada, no is_dir(): la version llega del cliente y '..' tambien es una carpeta.
-    if version not in versiones_disponibles():
-        raise ValueError(f"No existe esa version de prompt. Disponibles: {', '.join(versiones_disponibles())}")
+def _entorno(caso: str, version: str) -> Environment:
+    propia = _hasta(caso, version)[0]
+    carpetas = [_PROMPTS_DIR / caso / propia]
+    if caso == "tier":  # comparte examples.j2 y user.j2 con la estimacion de su misma version
+        carpetas.append(_PROMPTS_DIR / "estimation" / propia)
+    carpetas += [_PROMPTS_DIR / _COMPARTIDAS / v for v in _hasta(_COMPARTIDAS, version)]
     return Environment(
-        loader=FileSystemLoader(str(carpeta_version)),
+        loader=FileSystemLoader([str(c) for c in carpetas]),
         trim_blocks=True,
         lstrip_blocks=True,
-        undefined=StrictUndefined,
+        undefined=StrictUndefined,  # una variable que falta da error, no un hueco en blanco
     )
+
+
+def existe(caso: str, plantilla: str, version: str) -> bool:
+    return (_PROMPTS_DIR / caso / _hasta(caso, version)[0] / plantilla).exists()
+
+
+def render(caso: str, plantilla: str, version: str, **contexto: object) -> str:
+    return _entorno(caso, version).get_template(plantilla).render(**contexto)
+
+
+@lru_cache
+def _admite_adjuntos(caso: str, version: str) -> bool:
+    entorno = _entorno(caso, version)
+    return "attachments_text" in entorno.loader.get_source(entorno, "user.j2")[0]
+
+
+def _render_par(caso: str, plantilla_system: str, version: str, request, **contexto: object) -> tuple[str, str]:
+    if request.attachments_text and not _admite_adjuntos(caso, version):
+        # v1 y v2 se cerraron cuando los adjuntos se unian a la descripcion antes de llegar aqui.
+        request = request.model_copy(update={"description": f"{request.description}\n\n{request.attachments_text}"})
+    system = render(caso, plantilla_system, version, request=request, **contexto)
+    user = render(caso, "user.j2", version, request=request, **contexto)
+    # Huella del texto ya renderizado: distingue dos prompts en el log sin volcarlos.
+    huella = hashlib.sha256((system + "\n" + user).encode()).hexdigest()[:12]
+    logger.info("prompt_rendered", caso=caso, plantilla=plantilla_system, prompt_version=version, content_hash=huella)
+    return system, user
 
 
 def render_estimation_prompt(
-    request: EstimationRequest, version: str = "v1", project_metadata: ProjectMetadata | None = None
+    request: EstimationRequest, version: str = DEFAULT_PROMPT_VERSION, project_metadata: ProjectMetadata | None = None
 ) -> tuple[str, str]:
-    """Renderiza el system y el user prompt de una peticion de estimacion.
+    """(system, user) de una estimacion. Van en mensajes separados, nunca concatenados.
 
-    Devuelve `(system, user)`, listos para mandar al wrapper
-    (app/services/llm_wrapper.py) como DOS mensajes separados, no
-    concatenados en uno. Cambiar la version (`v1` -> `v2`...) es cambiar
-    el parametro `version`; el resto del codigo que llama a esta funcion
-    no cambia.
-
-    `project_metadata` (Sesion 5, opcional): si se aporta, el system prompt
-    incluye un bloque `<project_metadata>` con los hechos conocidos del
-    proyecto en curso (ver app/sessions.py). Se regenera en CADA llamada a
-    partir del valor actual, nunca se cachea entre turnos: asi, aunque el
-    turno donde se mencionó un hecho haya caído fuera de la ventana
-    deslizante del historial, el hecho sigue presente en el prompt.
+    `project_metadata` se vuelve a renderizar en cada turno: un hecho sigue presente
+    aunque el mensaje donde se dijo haya salido de la ventana del historial.
     """
-    entorno = _entorno(version)
-    contexto = {"request": request, "project_metadata": project_metadata}
-    system = entorno.get_template("system.j2").render(**contexto)
-    user = entorno.get_template("user.j2").render(**contexto)
-
-    # Hash del contenido RENDERIZADO (no de la plantilla en disco): cambia
-    # si cambia cualquier campo de la peticion, lo que permite distinguir en
-    # logs/depuracion dos renders de la misma version que dieron prompts
-    # distintos (p. ej. por output_format), sin tener que volcar el prompt
-    # entero al log en cada llamada.
-    huella = hashlib.sha256((system + "\n" + user).encode()).hexdigest()[:12]
-    logger.info("prompt_rendered", prompt_version=version, content_hash=huella)
-
-    return system, user
+    return _render_par("estimation", "system.j2", version, request, project_metadata=project_metadata)
 
 
-@lru_cache
-def _entorno_tier() -> Environment:
-    """Entorno Jinja2 de los prompts por tier (Sesion 5, L3, D-047).
-
-    Busca plantillas en DOS carpetas, en este orden: `tier/` primero,
-    `estimation/v1/` despues (`FileSystemLoader` acepta una lista de rutas).
-    Esto permite que los templates de tier reutilicen `examples.j2` y
-    `user.j2` de v1 sin duplicarlos - la propia leccion destaca la
-    disciplina de parciales compartidos via `include` como la primera cosa
-    que se rompe cuando un equipo se apresura.
-    """
-    return Environment(
-        loader=FileSystemLoader([str(_TIER_PROMPTS_DIR), str(_TIER_SHARED_DIR)]),
-        trim_blocks=True,
-        lstrip_blocks=True,
-        undefined=StrictUndefined,
-    )
-
-
-def render_tier_prompt(tier: str, request, project_metadata: ProjectMetadata | None = None) -> tuple[str, str]:
-    """Renderiza el system (especifico del tier) y el user (reusa v1/user.j2) de una peticion tiered.
-
-    `tier`: "developer" | "pm" | "executive" (ver app/schemas/tier.py,
-    TIER_CONFIG). `request` es un TieredEstimationRequest (mismos nombres de
-    atributo que EstimationRequest - description, project_type,
-    reference_projects - que es todo lo que necesita v1/user.j2; se tipa de
-    forma laxa aqui para no crear un import circular con app.schemas.tier).
-    """
+def render_tier_prompt(
+    tier: str,
+    request,
+    version: str = DEFAULT_PROMPT_VERSION,
+    project_metadata: ProjectMetadata | None = None,
+    versiones: dict | None = None,
+) -> tuple[str, str]:
+    """(system, user) de una vista por perfil. `versiones`: la estimacion vigente (solo la usa v4)."""
     from app.schemas.tier import TIER_CONFIG  # import diferido: evita ciclo con app.schemas.tier
 
-    config = TIER_CONFIG.get(tier)
-    if config is None:
+    if tier not in TIER_CONFIG:
         raise ValueError(f"Tier desconocido: '{tier}'")
-
-    entorno = _entorno_tier()
-    contexto = {"request": request, "project_metadata": project_metadata}
-    system = entorno.get_template(config["template"]).render(**contexto)
-    user = entorno.get_template("user.j2").render(**contexto)
-
-    huella = hashlib.sha256((system + "\n" + user).encode()).hexdigest()[:12]
-    logger.info("tier_prompt_rendered", tier=tier, content_hash=huella)
-
-    return system, user
+    return _render_par("tier", TIER_CONFIG[tier]["template"], version, request, project_metadata=project_metadata, versiones=versiones)

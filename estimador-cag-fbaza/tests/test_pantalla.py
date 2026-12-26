@@ -45,7 +45,8 @@ RESPUESTAS = {
 
 def _primer_turno(vista: OutputFormat | Tier) -> str:
     datos = RESPUESTAS[vista]
-    return json.dumps(datos if isinstance(vista, Tier) else {"answer": "Cabe en el presupuesto.", "estimate": datos})
+    # Sirve para todas las versiones: hasta v3 se lee la estimacion suelta; en v4, la de "estimate".
+    return json.dumps(datos if isinstance(vista, Tier) else {"answer": "Cabe en el presupuesto.", "estimate": datos} | datos)
 
 
 class LLMSimulado:
@@ -81,8 +82,12 @@ def llm(monkeypatch: pytest.MonkeyPatch) -> LLMSimulado:
     return simulado
 
 
-def _abrir() -> AppTest:
-    at = AppTest.from_file(PANTALLA, default_timeout=30).run()
+def _abrir(version: str | None = None) -> AppTest:
+    """Sin `version`, la que ve el usuario por defecto. El control de cambios solo existe en v4."""
+    at = AppTest.from_file(PANTALLA, default_timeout=30)
+    if version:
+        at.session_state["version"] = version
+    at.run()
     assert not at.exception
     return at
 
@@ -146,10 +151,11 @@ def test_cada_version_del_prompt_tiene_descripcion() -> None:
     assert not [v for v in versiones_disponibles() if f'"{v}":' not in bloque]
 
 
+@pytest.mark.parametrize("version", ["v3", "v4"])
 @pytest.mark.parametrize("vista", list(RESPUESTAS), ids=lambda v: v.value)
-def test_todas_las_vistas_se_pintan(llm: LLMSimulado, vista: OutputFormat | Tier) -> None:
+def test_todas_las_vistas_se_pintan(llm: LLMSimulado, vista: OutputFormat | Tier, version: str) -> None:
     llm.respuesta = _primer_turno(vista)
-    at = _abrir()
+    at = _abrir(version)
     at.selectbox(key="vista").set_value(vista).run()
     _enviar(at, "Un sistema de facturacion")
     assert len(at.metric) >= 2
@@ -161,8 +167,9 @@ def test_todas_las_vistas_se_pintan(llm: LLMSimulado, vista: OutputFormat | Tier
         assert "\\$5" in _todo(at)
 
 
-def test_corregir_la_ficha_llega_a_la_siguiente_estimacion_sin_coste(llm: LLMSimulado) -> None:
-    at = _enviar(_abrir(), "Un sistema de facturacion")
+@pytest.mark.parametrize("version", ["v3", "v4"])
+def test_corregir_la_ficha_llega_a_la_siguiente_estimacion_sin_coste(llm: LLMSimulado, version: str) -> None:
+    at = _enviar(_abrir(version), "Un sistema de facturacion")
     llamadas = len(llm.sistemas)
     _boton(at, "Corregir ficha").click().run()
     next(t for t in at.text_area if "uno por línea" in t.label).set_value("Presupuesto: 80.000 EUR")
@@ -171,7 +178,8 @@ def test_corregir_la_ficha_llega_a_la_siguiente_estimacion_sin_coste(llm: LLMSim
     assert "80.000 EUR" in _todo(at) and "30.000 EUR" not in _todo(at)
     assert len(llm.sistemas) == llamadas
     llm.memoria = "{}"
-    llm.respuesta = json.dumps({"answer": "Hecho"})
+    if version == "v4":
+        llm.respuesta = json.dumps({"answer": "Hecho"})
     _enviar(at, "Anade firma electronica")
     assert "80.000 EUR" in llm.sistemas[-1]
 
@@ -208,7 +216,7 @@ def test_conversacion_archivada_continua_con_la_misma_ficha(llm: LLMSimulado) ->
 def test_si_el_servidor_se_reinicia_se_puede_descargar_y_seguir(llm: LLMSimulado) -> None:
     from app import sessions
 
-    at = _enviar(_abrir(), "Un sistema de facturacion")
+    at = _enviar(_abrir("v4"), "Un sistema de facturacion")
     at.run()
     sessions._sesiones.clear()
     descarga = _descarga(at)
@@ -230,8 +238,15 @@ def test_nueva_conversacion_vacia_todo(llm: LLMSimulado) -> None:
     assert "Cuéntame qué quieres construir" in _todo(at)
 
 
-def test_una_pregunta_se_contesta_sin_repetir_ni_cambiar_la_estimacion(llm: LLMSimulado) -> None:
+def test_con_la_version_por_defecto_cada_mensaje_da_una_estimacion_completa(llm: LLMSimulado) -> None:
+    """Limite conocido mientras v4 no pase el golden dataset."""
     at = _enviar(_abrir(), "Un sistema de facturacion")
+    _enviar(at, "Por que son tantas horas?")
+    assert len(at.metric) == 6 and not at.error
+
+
+def test_una_pregunta_se_contesta_sin_repetir_ni_cambiar_la_estimacion(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir("v4"), "Un sistema de facturacion")
     llm.respuesta = json.dumps({"answer": "Porque la conciliacion bancaria es compleja."})
     _enviar(at, "Por que son tantas horas?")
     assert "conciliacion bancaria es compleja" in _todo(at)
@@ -240,7 +255,7 @@ def test_una_pregunta_se_contesta_sin_repetir_ni_cambiar_la_estimacion(llm: LLMS
 
 
 def test_un_cambio_muestra_la_diferencia_y_los_extras_aparte(llm: LLMSimulado) -> None:
-    at = _enviar(_abrir(), "Un sistema de facturacion")
+    at = _enviar(_abrir("v4"), "Un sistema de facturacion")
     llm.respuesta = json.dumps({
         "answer": "Anado el pago.",
         "added": [{"name": "Pago online", "hours": 40, "confidence_pct": 80, "reason": "Pides pago con tarjeta"}],

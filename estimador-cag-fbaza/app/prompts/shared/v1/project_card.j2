@@ -1,0 +1,7 @@
+{{ memoria.model_dump_json(exclude={"additional_facts": True}) }}
+Hechos numerados:
+{% for hecho in memoria.additional_facts %}
+{{ loop.index }}. {{ hecho }}
+{% else %}
+(ninguno)
+{% endfor %}

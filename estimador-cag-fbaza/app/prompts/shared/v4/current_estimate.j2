@@ -1,0 +1,29 @@
+{% macro cifras(v) %}
+{{ "%g" | format(v.total_hours) }} h, {{ "%.0f" | format(v.total_cost_eur) }} EUR, {{ "%g-%g" | format(*v.duration_weeks_range) }} semanas
+{%- endmacro %}
+{% set vigente = versiones.vigente %}
+Estimacion vigente (version {{ vigente.number }}): {{ cifras(vigente) }}.
+{% for t in vigente.tasks %}
+[{{ t.id }}] {{ t.name }}: {{ "%g" | format(t.hours) }} h
+{% endfor %}
+Supuestos: {{ vigente.assumptions | join("; ") or "ninguno" }}
+{% if vigente.optional_extras %}
+Opcional, fuera del total: {% for e in vigente.optional_extras %}{{ e.name }} ({{ "%g" | format(e.hours) }} h){{ "" if loop.last else "; " }}{% endfor %}
+
+{% endif %}
+
+Historial de versiones:
+{% for v in versiones.recientes %}
+Version {{ v.number }}: {{ cifras(v) }}. La provoco este mensaje del usuario: "{{ v.message[:1000] }}"
+{% endfor %}
+{% if versiones.comparaciones %}
+
+Diferencias calculadas (son exactas, no las recalcules):
+{% for c in versiones.comparaciones %}
+De la version {{ c.antes }} a la {{ c.despues }}: {{ "%+g" | format(c.horas) }} h en total.
+{% for x in c.cambios %}
+  - {{ x.name }}: {{ "%g -> %g h (%+g)" | format(x.before, x.after, x.delta) }}{% if x.reason %}. Motivo registrado: {{ x.reason }}{% endif %}
+
+{% endfor %}
+{% endfor %}
+{% endif %}

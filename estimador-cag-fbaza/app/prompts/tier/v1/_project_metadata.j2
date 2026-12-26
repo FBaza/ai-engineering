@@ -1,0 +1,23 @@
+{% if project_metadata and not project_metadata.esta_vacio() %}
+<project_metadata>
+Esta conversación ya tiene hechos establecidos sobre el proyecto en curso. Trátalos como hechos ya acordados: no los contradigas salvo que el usuario los revise explícitamente en este turno.
+{% if project_metadata.project_name %}
+Nombre del proyecto: {{ project_metadata.project_name }}
+{% endif %}
+{% if project_metadata.assumed_team_size %}
+Equipo asumido: {{ project_metadata.assumed_team_size }} personas
+{% endif %}
+{% if project_metadata.mentioned_technologies %}
+Tecnologías mencionadas: {{ project_metadata.mentioned_technologies | join(", ") }}
+{% endif %}
+{% if project_metadata.agreed_scope %}
+Alcance acordado: {{ project_metadata.agreed_scope }}
+{% endif %}
+{% if project_metadata.additional_facts %}
+Otros hechos relevantes:
+{% for hecho in project_metadata.additional_facts %}
+- {{ hecho }}
+{% endfor %}
+{% endif %}
+</project_metadata>
+{% endif %}

@@ -1,0 +1,11 @@
+<project_type_context>
+{% if request.project_type.value == "mobile_app" %}
+El proyecto es una aplicación móvil. Ten en cuenta el trabajo de diseño de UI por plataforma, la publicación en tiendas (App Store / Google Play) y, si aplica, el backend que la sostiene.
+{% elif request.project_type.value == "web_saas" %}
+El proyecto es una aplicación web SaaS. Ten en cuenta la gestión de usuarios/organizaciones, el ciclo de facturación si aplica, y que suele crecer por iteraciones tras el lanzamiento inicial.
+{% elif request.project_type.value == "internal_tool" %}
+El proyecto es una herramienta interna para un equipo o cliente concreto, no un producto de mercado masivo. Prioriza velocidad de entrega sobre pulido visual; el alcance suele ser más acotado que un producto público.
+{% elif request.project_type.value == "data_pipeline" %}
+El proyecto es un pipeline de datos (ingesta, transformación, carga). Ten en cuenta el volumen y la frecuencia de los datos, la calidad/validación, y que suele requerir monitorización propia.
+{% endif %}
+</project_type_context>

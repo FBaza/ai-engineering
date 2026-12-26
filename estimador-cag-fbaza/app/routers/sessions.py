@@ -166,6 +166,7 @@ async def estimate_tiered_in_session(
     tier: Tier | None = Form(
         None, description="Cambia el tier de la sesion (developer/pm/executive). Si se omite, se usa el ya configurado."
     ),
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
     apply_actor_critic_boss: bool = Form(
         False,
         description=(
@@ -194,7 +195,11 @@ async def estimate_tiered_in_session(
             description=transcript, project_type=project_type, attachments_text=adjuntos.texto
         )
         resultado = await run_in_threadpool(
-            generate_tiered_estimation, sesion, request, apply_actor_critic_boss=apply_actor_critic_boss
+            generate_tiered_estimation,
+            sesion,
+            request,
+            apply_actor_critic_boss=apply_actor_critic_boss,
+            prompt_version=prompt_version,
         )
     except SessionExpiredError as exc:
         raise HTTPException(

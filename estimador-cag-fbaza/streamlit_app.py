@@ -16,7 +16,7 @@ import streamlit as st
 from app.config import get_settings
 from app.estimaciones import Version
 from app.logging_config import configure_logging
-from app.prompts.loader import versiones_disponibles
+from app.prompts.loader import render, versiones_disponibles
 from app.schemas.estimation import ConversationTurnRequest, DetailLevel, OutputFormat, ProjectType, ReferenceProject
 from app.schemas.tier import Tier, TieredEstimationRequest
 from app.services.attachments import BloqueAdjuntos, construir_bloque_adjuntos
@@ -55,7 +55,8 @@ VISTAS: dict[OutputFormat | Tier, str] = {
 VERSIONES_PROMPT = {
     "v1": "Original: instrucciones organizadas con etiquetas XML.",
     "v2": "Mismo contenido que la v1, organizado con formato Markdown.",
-    "v3": "Recomendada: la v1, con respuestas más breves y sin volver a proponer tecnologías descartadas.",
+    "v3": "Por defecto: la v1, más breve y sin tecnologías descartadas. Cada mensaje da una estimación nueva.",
+    "v4": "Sin validar: contesta preguntas, cambia solo lo que pides y muestra las diferencias.",
 }
 NIVELES = {"low": "Bajo", "medium": "Medio", "high": "Alto"}
 RESULTADOS_REVISION = {
@@ -120,7 +121,7 @@ def con_signo(valor: float) -> str:
 
 
 def pintar_cambios(datos: dict) -> None:
-    antes = datos["previous_total_hours"]
+    antes = datos.get("previous_total_hours")
     if antes is None:
         return
     st.markdown(f"**Qué ha cambiado: {con_signo(datos['total_hours'] - antes)} horas** (de {horas(antes)} a {horas(datos['total_hours'])})")
@@ -136,10 +137,10 @@ def pintar_cambios(datos: dict) -> None:
 
 
 def pintar_formato(datos: dict) -> None:
-    if not datos["estimate_changed"]:
+    if not datos.get("estimate_changed", True):
         return  # una pregunta: basta con la respuesta
-    coste_antes = datos["previous_total_cost_eur"]
-    horas_antes = datos["previous_total_hours"]
+    coste_antes = datos.get("previous_total_cost_eur")
+    horas_antes = datos.get("previous_total_hours")
     columnas = st.columns(3)
     columnas[0].metric(
         "Horas", horas(datos["total_hours"]),
@@ -162,7 +163,7 @@ def pintar_formato(datos: dict) -> None:
     if datos.get("text"):
         st.markdown(texto_seguro(datos["text"]))
     pintar_supuestos(datos["assumptions"])
-    if datos["optional_extras"]:
+    if datos.get("optional_extras"):
         with st.container(border=True):
             lista("Opcional, no incluido en el total", [f"{e['name']}: {horas(e['hours'])} horas" for e in datos["optional_extras"]])
 
@@ -260,14 +261,17 @@ def generar(sesion: Session, peticion: dict, bloque: BloqueAdjuntos) -> dict:
         "project_type": peticion["tipo"],
         "reference_projects": peticion["referencias"] or None,
     }
-    opciones = {"apply_actor_critic_boss": peticion["revisar"], "proveedor_preferido": peticion["proveedor"]}
+    opciones = {
+        "apply_actor_critic_boss": peticion["revisar"],
+        "proveedor_preferido": peticion["proveedor"],
+        "prompt_version": peticion["version"],
+    }
     if isinstance(peticion["vista"], Tier):
         sesion.tier = peticion["vista"]
         return generate_tiered_estimation(sesion, TieredEstimationRequest(**comun), **opciones)
     return generate_session_estimation(
         sesion,
         ConversationTurnRequest(**comun, detail_level=peticion["detalle"], output_format=peticion["vista"]),
-        prompt_version=peticion["version"],
         validar_formato=True,
         **opciones,
     )
@@ -487,10 +491,7 @@ def panel_tecnico(sesion: Session) -> None:
             index=versiones.index(estado.get("version", DEFAULT_PROMPT_VERSION)),
             format_func=lambda v: f"**{v}** · {VERSIONES_PROMPT.get(v, 'Sin descripción.')}",
         )
-        st.caption(
-            "Se aplica a partir del siguiente mensaje. Las vistas para el equipo técnico, el jefe de proyecto "
-            "y dirección usan sus propias instrucciones, así que no cambian."
-        )
+        st.caption("Se aplica a todas las vistas a partir del siguiente mensaje.")
 
 
 # --- Pantalla -----------------------------------------------------------
@@ -583,7 +584,7 @@ peticion_nueva = None
 if entrada is not None:
     texto = (entrada.text or "").strip()
     if len(texto) < 2 and entrada.files:
-        texto = "Estima el proyecto descrito en el documento adjunto."
+        texto = render("attachments", "only_attachment.j2", "v1")
     if len(texto) >= 2:
         peticion_nueva = {
             "texto": texto,

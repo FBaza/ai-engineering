@@ -1,0 +1,13 @@
+<attachments>
+{% for adjunto in adjuntos %}
+<attachment filename='{{ adjunto.nombre }}'>
+{{ adjunto.texto }}
+{% if adjunto.recortado %}
+[Documento recortado: solo se incluye el principio. Indicalo en la estimacion.]
+{% endif %}
+</attachment>
+{% if not loop.last %}
+
+{% endif %}
+{% endfor %}
+</attachments>

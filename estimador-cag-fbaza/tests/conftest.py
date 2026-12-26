@@ -18,7 +18,7 @@ import pytest
 
 os.environ["RATE_LIMIT_PER_MINUTE"] = "0"  # la suite hace muchas peticiones seguidas
 
-_REPORT_PATH = Path(__file__).parent.parent / "evals" / "reports" / "golden_dataset_report.json"
+_REPORTS_DIR = Path(__file__).parent.parent / "evals" / "reports"
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -35,12 +35,18 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     if not filas:
         return  # no se corrio ningun test del golden dataset en esta sesion
 
-    _REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    reporte = {
+    reporte = construir_informe(filas)
+    ruta = _REPORTS_DIR / f"golden_dataset_{'_'.join(reporte['prompt_versions'])}.json"  # uno por version
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps(reporte, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nReporte del golden dataset escrito en {ruta}")
+
+
+def construir_informe(filas: list[dict]) -> dict:
+    return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "prompt_versions": sorted({f["prompt_version"] for f in filas}),
         "cases_total": len(filas),
         "cases_passing": sum(1 for f in filas if f["passed"]),
         "rows": filas,
     }
-    _REPORT_PATH.write_text(json.dumps(reporte, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\nReporte del golden dataset escrito en {_REPORT_PATH}")

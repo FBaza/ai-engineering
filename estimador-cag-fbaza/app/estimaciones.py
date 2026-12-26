@@ -13,7 +13,6 @@ from app.schemas.estimation import OutputFormat
 
 TARIFA_POR_DEFECTO_EUR = 55.0  # la de los ejemplos del prompt
 _MAX_VERSIONES_EN_PROMPT = 6
-_MAX_MENSAJE_EN_PROMPT = 1000
 
 
 class Extra(BaseModel):
@@ -196,73 +195,21 @@ def diferencias(antes: Version, despues: Version) -> list[Cambio]:
     return sorted(cambios, key=lambda c: -abs(c.delta))
 
 
-# --- Textos para el modelo --------------------------------------------------
-
-
-def _h(valor: float) -> str:
-    return f"{valor:g} h"
-
-
-def _cifras(v: Version) -> str:
-    return f"{_h(v.total_hours)}, {v.total_cost_eur:.0f} EUR, {v.duration_weeks_range[0]:g}-{v.duration_weeks_range[1]:g} semanas"
-
-
-def _comparacion(antes: Version, despues: Version) -> str:
-    lineas = [f"De la version {antes.number} a la {despues.number}: {despues.total_hours - antes.total_hours:+g} h en total."]
-    lineas += [
-        f"  - {c.name}: {c.before:g} -> {c.after:g} h ({c.delta:+g})" + (f". Motivo registrado: {c.reason}" if c.reason else "")
-        for c in diferencias(antes, despues)
-    ]
-    return "\n".join(lineas)
-
-
-def contexto_versiones(versiones: list[Version]) -> str:
-    """La estimacion vigente y las diferencias ya restadas, para el modelo y para el revisor."""
-    vigente = versiones[-1]
+def datos_para_prompt(versiones: list[Version]) -> dict | None:
+    """Lo que necesita `shared/v4/current_estimate.j2`: la estimacion vigente y las diferencias ya restadas."""
+    if not versiones:
+        return None
     recientes = versiones[-_MAX_VERSIONES_EN_PROMPT:]
-    partes = [f"Estimacion vigente (version {vigente.number}): {_cifras(vigente)}."]
-    partes += [f"[{t.id}] {t.name}: {_h(t.hours)}" for t in vigente.tasks]
-    partes.append("Supuestos: " + ("; ".join(vigente.assumptions) or "ninguno"))
-    if vigente.optional_extras:
-        partes.append("Opcional, fuera del total: " + "; ".join(f"{e.name} ({_h(e.hours)})" for e in vigente.optional_extras))
-    partes.append("\nHistorial de versiones:")
-    partes += [f"Version {v.number}: {_cifras(v)}. La provoco este mensaje del usuario: \"{v.message[:_MAX_MENSAJE_EN_PROMPT]}\"" for v in recientes]
-    if len(versiones) > 1:
-        partes.append("\nDiferencias calculadas (son exactas, no las recalcules):")
-        partes += [_comparacion(a, b) for a, b in zip(recientes, recientes[1:])]
-        if len(versiones) > 2:
-            partes.append(_comparacion(versiones[0], vigente))
-    return "\n".join(partes)
-
-
-def instruccion_actualizacion(versiones: list[Version], output_format: OutputFormat) -> str:
-    texto = (
-        "- text: la explicacion en texto corrido de la estimacion resultante, sin cifras de horas ni costes (se muestran aparte), "
-        "o null si no cambia nada.\n"
-        if output_format is OutputFormat.NARRATIVE
-        else "- text: siempre null.\n"
-    )
-    return f"""
-
-<current_estimate>
-{contexto_versiones(versiones)}
-</current_estimate>
-
-<turn_instructions>
-Ya existe una estimacion. NO la rehagas: responde al ultimo mensaje e indica solo los cambios que ese mensaje provoca.
-
-- answer: respuesta directa a lo que dice o pregunta el usuario, en su idioma, en 1 a 5 frases. Si pregunta por que cambio algo, usa solo las diferencias calculadas y los motivos registrados. No inventes nada: si algo no consta o no lo sabes, dilo.
-- changed, added, removed: SOLO tareas afectadas por este mensaje, con un motivo que cite lo que ha pedido el usuario. Lo que no cites se conserva igual.
-- Una pregunta no cambia nada: deja las tres listas vacias.
-- Un cambio de presupuesto o de plazo no cambia el trabajo necesario: no toques las horas. En answer, di si la estimacion cabe en lo nuevo.
-- Lo que recomiendes sin que lo haya pedido va en optional_extras, nunca en added.
-- hourly_rate_eur: solo si el usuario da otra tarifa. duration_weeks_range: solo si cambia la duracion. assumptions y optional_extras: la lista completa actualizada si cambian. En los demas casos, null.
-{texto}</turn_instructions>
-
-<output_schema>
-Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto, sin texto adicional antes ni despues:
-{{"answer": string, "changed": [{{"id": integer, "name": string o null, "hours": number, "reason": string}}], "added": [{{"name": string, "hours": number, "confidence_pct": number, "reason": string}}], "removed": [{{"id": integer, "reason": string}}], "hourly_rate_eur": number o null, "duration_weeks_range": [number, number] o null, "assumptions": [string] o null, "optional_extras": [{{"name": string, "hours": number}}] o null, "text": string o null}}
-</output_schema>"""
+    pares = list(zip(recientes, recientes[1:]))
+    if len(versiones) > 2:
+        pares.append((versiones[0], versiones[-1]))
+    return {
+        "vigente": versiones[-1],
+        "recientes": recientes,
+        "comparaciones": [
+            {"antes": a.number, "despues": b.number, "horas": b.total_hours - a.total_hours, "cambios": diferencias(a, b)} for a, b in pares
+        ],
+    }
 
 
 def salida(versiones: list[Version], answer: str, cambia: bool, output_format: OutputFormat) -> dict:

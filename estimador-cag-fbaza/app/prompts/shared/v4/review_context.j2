@@ -1,0 +1,16 @@
+Ficha del proyecto:
+{% include "project_card.j2" %}
+
+{% if versiones %}
+{% include "current_estimate.j2" %}
+
+{% endif %}
+{% if mensajes_anteriores %}
+Mensajes anteriores del usuario:
+{% for m in mensajes_anteriores %}
+{{ m[:1500] }}
+{% endfor %}
+
+{% endif %}
+Mensaje de este turno:
+{{ user_prompt }}

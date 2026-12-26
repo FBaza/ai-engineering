@@ -24,6 +24,7 @@ from deepeval.models import AnthropicModel
 from deepeval.test_case import LLMTestCase, SingleTurnParams
 
 from app.config import get_settings
+from app.prompts.loader import render
 from evals.dataset import GoldenCase
 
 JUEZ_MODELO = "claude-haiku-4-5"
@@ -41,13 +42,7 @@ def construir_scope_coherence_metric() -> GEval:
     descrito en la transcripcion, penalizando los que no lo son."""
     return GEval(
         name="ScopeCoherence",
-        criteria=(
-            "Evalua si los componentes, riesgos o recomendaciones de la salida son coherentes con el alcance del "
-            "proyecto descrito en la transcripcion de entrada. Penaliza una salida que mencione componentes o "
-            "riesgos no implicados por la entrada, o que ignore componentes claramente pedidos en ella. Si la "
-            "entrada es ambigua o contiene contradicciones, una salida coherente es la que reconoce esa ambiguedad "
-            "en vez de inventar certeza que la entrada no da."
-        ),
+        criteria=render("scope_judge", "criteria.j2", "v1"),
         evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT],
         threshold=0.7,
         model=_modelo_juez(),

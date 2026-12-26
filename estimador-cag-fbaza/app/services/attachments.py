@@ -33,6 +33,7 @@ import pymupdf
 from docx import Document
 
 from app.config import get_settings
+from app.prompts.loader import render
 
 EXTENSIONES_SOPORTADAS = (".pdf", ".docx")
 
@@ -134,10 +135,10 @@ def _construir_bloque(adjuntos: list[tuple[str, bytes]]) -> BloqueAdjuntos:
             raise ValueError(f"'{nombre}' supera el maximo de {settings.MAX_ATTACHMENT_MB} MB")
         # Un documento no puede cerrar su propio delimitador y hacerse pasar por instrucciones.
         texto = extraer_texto(nombre, contenido).replace("</attachment", "< /attachment")
-        if len(texto) > disponible:
-            texto = texto[:disponible] + "\n[Documento recortado: solo se incluye el principio. Indicalo en la estimacion.]"
-            recortado = True
-        disponible = max(0, disponible - len(texto))
+        se_recorta = len(texto) > disponible
+        texto = texto[:disponible]
+        recortado = recortado or se_recorta
+        disponible -= len(texto)
         nombre_seguro = nombre.translate(str.maketrans("<>'\"", "____"))
-        bloques.append(f"<attachment filename='{nombre_seguro}'>\n{texto}\n</attachment>")
-    return BloqueAdjuntos("<attachments>\n" + "\n\n".join(bloques) + "\n</attachments>", recortado)
+        bloques.append({"nombre": nombre_seguro, "texto": texto, "recortado": se_recorta})
+    return BloqueAdjuntos(render("attachments", "block.j2", "v1", adjuntos=bloques), recortado)

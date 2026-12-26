@@ -27,7 +27,7 @@ pytestmark = [pytest.mark.eval, pytest.mark.integration]
 @pytest.mark.parametrize("bad", BAD_CANDIDATES, ids=[b.id for b in BAD_CANDIDATES])
 def test_critic_detecta_el_problema_fabricado(bad) -> None:
     metadatos: dict = {}
-    feedback = _run_critic(context=bad.context, candidate_text=bad.candidate_json, metadatos=metadatos)
+    feedback = _run_critic(contexto={"user_prompt": bad.context}, candidate_text=bad.candidate_json, metadatos=metadatos)
 
     assert feedback.issues, f"El Critic no detecto ningun problema en {bad.id} ({bad.razon})"
     categorias_detectadas = {issue.category for issue in feedback.issues}
@@ -45,14 +45,14 @@ def test_boss_no_acepta_sin_mas_un_candidato_con_error_aritmetico(monkeypatch: p
 
     llamadas = {"n": 0}
 
-    def _actor_falso(messages, max_tokens, schema_cls, proveedor_preferido=None):
+    def _actor_falso(messages, max_tokens, schema_cls, proveedor_preferido=None, prompt_version="v3"):
         llamadas["n"] += 1
         if llamadas["n"] == 1:
             return bad.candidate_json, {"tokens_in": 10, "tokens_out": 10, "cost_usd": 0.0, "latency_ms": 1.0, "model": "fake", "provider": "fake", "fallback_used": False}
         # En una posible segunda vuelta (accion "iterate"), se deja que el actor
         # falso devuelva el mismo candidato: lo que importa aqui es la decision
         # del Boss en la PRIMERA vuelta, no si el ciclo entero converge.
-        return _generar_candidato(messages, max_tokens, schema_cls, proveedor_preferido)
+        return _generar_candidato(messages, max_tokens, schema_cls, proveedor_preferido, prompt_version)
 
     monkeypatch.setattr("app.services.actor_critic_boss._generar_candidato", _actor_falso)
 
@@ -61,7 +61,7 @@ def test_boss_no_acepta_sin_mas_un_candidato_con_error_aritmetico(monkeypatch: p
     _, _, traza = run_actor_critic_boss(
         messages=[{"role": "user", "content": bad.context}],
         max_tokens=1500,
-        user_prompt=bad.context,
+        contexto={"user_prompt": bad.context},
         schema_cls=PhasesTableEstimate,
     )
 

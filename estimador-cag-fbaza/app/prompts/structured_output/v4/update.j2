@@ -1,0 +1,24 @@
+<current_estimate>
+{% include "current_estimate.j2" %}
+</current_estimate>
+
+<turn_instructions>
+Ya existe una estimacion. NO la rehagas: responde al ultimo mensaje e indica solo los cambios que ese mensaje provoca.
+
+- answer: respuesta directa a lo que dice o pregunta el usuario, en su idioma, en 1 a 5 frases. Si pregunta por que cambio algo, usa solo las diferencias calculadas y los motivos registrados. No inventes nada: si algo no consta o no lo sabes, dilo.
+- changed, added, removed: SOLO tareas afectadas por este mensaje, con un motivo que cite lo que ha pedido el usuario. Lo que no cites se conserva igual.
+- Una pregunta no cambia nada: deja las tres listas vacias.
+- Un cambio de presupuesto o de plazo no cambia el trabajo necesario: no toques las horas. En answer, di si la estimacion cabe en lo nuevo.
+- Lo que recomiendes sin que lo haya pedido va en optional_extras, nunca en added.
+- hourly_rate_eur: solo si el usuario da otra tarifa. duration_weeks_range: solo si cambia la duracion. assumptions y optional_extras: la lista completa actualizada si cambian. En los demas casos, null.
+{% if output_format == "narrative" %}
+- text: la explicacion en texto corrido de la estimacion resultante, sin cifras de horas ni costes (se muestran aparte), o null si no cambia nada.
+{% else %}
+- text: siempre null.
+{% endif %}
+</turn_instructions>
+
+<output_schema>
+Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto, sin texto adicional antes ni despues:
+{"answer": string, "changed": [{"id": integer, "name": string o null, "hours": number, "reason": string}], "added": [{"name": string, "hours": number, "confidence_pct": number, "reason": string}], "removed": [{"id": integer, "reason": string}], "hourly_rate_eur": number o null, "duration_weeks_range": [number, number] o null, "assumptions": [string] o null, "optional_extras": [{"name": string, "hours": number}] o null, "text": string o null}
+</output_schema>

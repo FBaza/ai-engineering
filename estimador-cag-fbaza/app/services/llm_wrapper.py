@@ -284,6 +284,7 @@ def generar_estimacion_streaming(
             latencia_ms = round((time.time() - inicio) * 1000, 1)
             respuesta_completa = litellm.stream_chunk_builder(trozos_recibidos)
             uso = respuesta_completa.usage if respuesta_completa else None
+            finish_reason = respuesta_completa.choices[0].finish_reason if respuesta_completa else None
             tokens_in = uso.prompt_tokens if uso else None
             tokens_out = uso.completion_tokens if uso else None
             coste_usd = (
@@ -300,11 +301,17 @@ def generar_estimacion_streaming(
                     "tokens_out": tokens_out,
                     "cost_usd": coste_usd,
                     "latency_ms": latencia_ms,
+                    "finish_reason": finish_reason,
                     "fallback_used": es_fallback,
                 }
             )
             call_logger.info(
-                "llm_call_completed", latency_ms=latencia_ms, tokens_in=tokens_in, tokens_out=tokens_out, cost_usd=coste_usd
+                "llm_call_completed",
+                latency_ms=latencia_ms,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                cost_usd=coste_usd,
+                finish_reason=finish_reason,
             )
             return  # exito: no seguir probando el resto de proveedores
 

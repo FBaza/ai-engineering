@@ -50,21 +50,24 @@ estimador-cag-fbaza/
 │   ├── context/
 │   │   └── examples.py               # SIN USO desde la Sesion 4 (D-037/D-038) - pendiente de borrar
 │   └── prompts/
-│       ├── loader.py                 # render_estimation_prompt()/render_tier_prompt() -> (system, user)
-│       ├── estimation/
-│       │   ├── v1/                   # system.j2 (delimitadores XML) + user.j2 + examples.j2
-│       │   ├── v2/                   # variacion deliberada: mismos prompts, delimitadores Markdown
-│       │   └── v3/                   # por defecto: v1 + limite de extension y tecnologias descartadas
-│       └── tier/                     # developer.j2/pm.j2/executive.j2 (reutilizan examples.j2/user.j2 de v1)
+│       ├── loader.py                 # unico punto que usa las plantillas
+│       ├── estimation/v1 v2 v3 v4    # system.j2 + user.j2 + examples.j2
+│       ├── tier/v1 v3 v4             # developer.j2/pm.j2/executive.j2
+│       ├── structured_output/v1 v4   # formato JSON que se pide al modelo
+│       ├── critic/ boss/             # revision en varios pasos (v1, v4)
+│       ├── memory/ json_retry/ actor_retry/ attachments/ scope_judge/   # v1
+│       └── shared/                   # bloques comunes (v1, v4)
 ├── evals/                            # Fase 0: framework de evals propio (D-055/D-056/D-057)
 │   ├── dataset.py                    # golden_dataset.json: 22 casos, 5 categorias x 6 superficies de salida
 │   ├── metrics.py                    # 4 metricas deterministas, polimorficas por modo de salida
 │   ├── llm_judge.py                  # juez GEval/Haiku (DeepEval, AnthropicModel nativo)
 │   ├── acb_bad_candidates.py         # candidatos defectuosos fabricados a mano, para probar el Critic
-│   └── reports/                      # golden_dataset_report.json, lo genera tests/conftest.py
+│   ├── versiones_prompt.json         # versiones cerradas (con huella), sin validar e informes
+│   └── reports/                      # un informe por version, lo genera tests/conftest.py
 ├── tests/
 │   ├── conftest.py                              # vuelca el reporte del golden dataset al terminar pytest
 │   ├── prompts/test_estimation_v1.py             # tests de plantillas (sin llamar al LLM)
+│   ├── test_normas.py                            # las normas de NORMAS.md (LLM simulado)
 │   ├── test_pantalla.py                          # pantalla de Streamlit (LLM simulado)
 │   ├── test_seguridad.py                         # acceso, ritmo, borrado (LLM simulado)
 │   ├── test_mejoras_v2.py                        # regresiones de la version 2 (LLM simulado, sin coste)
@@ -83,6 +86,28 @@ estimador-cag-fbaza/
 > `app/context/examples.py` (Sesion 2-3) ha quedado sin uso desde la Sesion 4: los
 > ejemplos few-shot viven ahora en `app/prompts/estimation/v1/examples.j2`. Pendiente
 > de borrarlo (ver `BACKLOG.md` del proyecto de seguimiento del curso).
+
+## Versiones del prompt
+
+Ninguna instrucción para el modelo se escribe en Python: todas están en `app/prompts/`.
+
+| Versión | Qué es | Golden dataset |
+|---|---|---|
+| v1 | Delimitadores XML | 21 de 22 (24/12) |
+| v2 | Los mismos textos con delimitadores Markdown | Sin pasar |
+| v3 | v1 + límite de extensión y tecnologías descartadas. **Por defecto** | Sin pasar |
+| v4 | v3 + control de cambios: contesta preguntas y modifica solo lo pedido | Sin pasar: **sin validar** |
+
+- Un caso de uso solo tiene carpeta para las versiones en las que cambió. Al pedir v3, cada uno
+  usa su versión más alta que no pase de v3.
+- **Una versión cerrada no se edita**: `tests/test_normas.py` comprueba su huella. Los cambios van
+  en una carpeta nueva, declarada en `sin_validar` hasta que pase el golden dataset.
+- Para medir una versión (cuesta dinero): `GOLDEN_PROMPT_VERSION=v4 uv run pytest -m eval`.
+
+**Límite actual**: el control de cambios solo funciona con v4. Con la versión por defecto, cada
+mensaje, aunque sea una pregunta, da una estimación nueva y completa, sin mostrar las diferencias.
+Además, en «Explicado en texto» el total lo da el modelo, sin tareas con las que comprobarlo. v4 se
+puede probar en la pantalla con el **Modo técnico**.
 
 ## Requisitos
 
@@ -217,8 +242,8 @@ Ver `transcripcion_ejemplo.md` para otro ejemplo de body de entrada.
   `app/services/` y `app/prompts/`, sin duplicar logica.
 - `routers/` solo valida y delega: no construye prompts ni llama al LLM directamente.
 - `app/prompts/loader.py` renderiza el prompt (system + user) a partir de plantillas
-  Jinja2 versionadas (`app/prompts/estimation/v1/`, `v2/`...) con `StrictUndefined`:
-  cambiar la redaccion es tocar un `.j2`, no desplegar codigo. Cambiar de version es
+  Jinja2 versionadas con `StrictUndefined`: cambiar la redaccion es crear una version
+  nueva de un `.j2`, no tocar codigo. Cambiar de version es
   un parametro (`version="v2"` o `?prompt_version=v2` en el endpoint).
 - `services/llm_service.py` contiene la logica de negocio: llama al loader para
   obtener el prompt y decide si hace falta llamar al LLM o ya hay respuesta en cache.

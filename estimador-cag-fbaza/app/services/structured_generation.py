@@ -15,6 +15,7 @@ D-049 para el porque.
 from pydantic import BaseModel, ValidationError
 
 from app.logging_config import get_logger
+from app.prompts.loader import DEFAULT_PROMPT_VERSION, render
 from app.services import llm_wrapper
 from app.services.json_utils import extraer_primer_json
 
@@ -29,6 +30,7 @@ def generar_json_validado(
     schema_cls: type[BaseModel],
     intentos_maximos: int = DEFAULT_INTENTOS_MAXIMOS,
     proveedor_preferido: str | None = None,
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
 ) -> tuple[BaseModel, dict]:
     """Pide JSON al LLM y lo valida contra `schema_cls`, reintentando con el error si falla.
 
@@ -94,18 +96,12 @@ def generar_json_validado(
                     "structured_output_validacion_fallida_reintentando",
                     schema=schema_cls.__name__,
                     intento=intento,
-                    error=str(exc),
+                    error_type=type(exc).__name__,  # sin el mensaje: incluye fragmentos de la respuesta
                 )
                 mensajes_intento = [
                     *mensajes_intento,
                     {"role": "assistant", "content": resultado["estimation"]},
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Tu respuesta anterior no es un JSON valido para el schema esperado. Error de validacion:\n{exc}\n\n"
-                            "Corrigela y devuelve EXCLUSIVAMENTE el JSON completo corregido, con el mismo formato que se te pidio."
-                        ),
-                    },
+                    {"role": "user", "content": render("json_retry", "retry.j2", prompt_version, error=str(exc))},
                 ]
 
     assert ultimo_error is not None  # el bucle solo sale sin return si hubo al menos un ValidationError

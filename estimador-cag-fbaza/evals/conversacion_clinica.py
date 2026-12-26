@@ -57,7 +57,7 @@ def conversar(_: int) -> dict[str, dict]:
         peticion = ConversationTurnRequest(
             description=texto, project_type="web_saas", detail_level="medium", output_format="phases_table"
         )
-        turnos[clave] = generate_session_estimation(sesion, peticion, validar_formato=True)["structured_output"]
+        turnos[clave] = generate_session_estimation(sesion, peticion, prompt_version="v4", validar_formato=True)["structured_output"]
     return turnos
 
 

@@ -1,4 +1,7 @@
-"""La estimacion solo cambia en lo que el modelo declara, y las cuentas las hace el codigo (D-069)."""
+"""La estimacion solo cambia en lo que el modelo declara, y las cuentas las hace el codigo (D-069).
+
+Funciona solo con los prompts v4: las conversaciones la piden de forma explicita.
+"""
 
 import json
 
@@ -11,11 +14,12 @@ from app.estimaciones import (
     Tarea,
     Version,
     aplicar,
-    contexto_versiones,
+    datos_para_prompt,
     diferencias,
     esquema_actualizacion,
 )
 from app.main import app
+from app.prompts.loader import render
 from app.services import llm_wrapper
 from app.sessions import crear_sesion, obtener_sesion
 
@@ -57,7 +61,7 @@ def test_diferencias_entre_versiones_cualesquiera(v1: Version) -> None:
     assert [(c.name, c.delta, c.reason) for c in diferencias(v2, v3)] == [("Importar Excel", -20, "Ya no hace falta")]
     assert {c.name: c.delta for c in diferencias(v1, v3)} == {"Pago": 40, "Importar Excel": -20}
     assert sum(c.delta for c in diferencias(v1, v3)) == v3.total_hours - v1.total_hours
-    texto = contexto_versiones([v1, v2, v3])
+    texto = render("shared", "current_estimate.j2", "v4", versiones=datos_para_prompt([v1, v2, v3]))
     assert "De la version 1 a la 2: +40 h" in texto and "De la version 1 a la 3: +20 h" in texto
 
 
@@ -121,7 +125,7 @@ async def _conversar(monkeypatch: pytest.MonkeyPatch, llm: LLMSimulado, mensajes
     datos = {"project_type": "web_saas", "detail_level": "medium", "output_format": "phases_table", "validar_formato": "true"} | campos
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         sid = (await c.post("/api/v1/sessions")).json()["session_id"]
-        respuestas = [await c.post(f"/api/v1/sessions/{sid}/estimate", data={**datos, "transcript": m}) for m in mensajes]
+        respuestas = [await c.post(f"/api/v1/sessions/{sid}/estimate", params={"prompt_version": "v4"}, data={**datos, "transcript": m}) for m in mensajes]
     assert [r.status_code for r in respuestas] == [200] * len(mensajes), [r.text for r in respuestas]
     return sid, [r.json()["structured_output"] for r in respuestas]
 

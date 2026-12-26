@@ -25,11 +25,13 @@ D-056): ver tests/conftest.py, fixture `informe_evals` + hook
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.prompts.loader import DEFAULT_PROMPT_VERSION
 from evals.dataset import GoldenCase, load_dataset
 from evals.llm_judge import evaluar_scope_coherence
 from evals.metrics import run_all_metrics
@@ -37,6 +39,7 @@ from evals.metrics import run_all_metrics
 pytestmark = pytest.mark.asyncio
 
 CASOS = load_dataset()
+VERSION = os.environ.get("GOLDEN_PROMPT_VERSION", DEFAULT_PROMPT_VERSION)
 
 # Casos que fallan de forma reproducible por una limitacion REAL del sistema
 # bajo prueba (no un defecto del framework de evals ni del propio caso - ver
@@ -82,6 +85,7 @@ async def _resolver_caso(case: GoldenCase) -> dict:
         if case.mode == "free_text":
             respuesta = await cliente.post(
                 f"/api/v1/sessions/{session_id}/estimate",
+                params={"prompt_version": VERSION},
                 data={
                     "transcript": case.transcript,
                     "project_type": case.project_type,
@@ -92,6 +96,7 @@ async def _resolver_caso(case: GoldenCase) -> dict:
         elif case.mode in ("phases_table", "line_items"):
             respuesta = await cliente.post(
                 f"/api/v1/sessions/{session_id}/estimate",
+                params={"prompt_version": VERSION},
                 data={
                     "transcript": case.transcript,
                     "project_type": case.project_type,
@@ -104,6 +109,7 @@ async def _resolver_caso(case: GoldenCase) -> dict:
             tier = case.mode.removeprefix("tier_")
             respuesta = await cliente.post(
                 f"/api/v1/sessions/{session_id}/estimate-tiered",
+                params={"prompt_version": VERSION},
                 data={"transcript": case.transcript, "project_type": case.project_type, "tier": tier},
             )
         else:
@@ -132,6 +138,7 @@ async def test_golden_case_metricas_deterministas(case: GoldenCase, informe_eval
         "id": case.id,
         "category": case.category,
         "mode": case.mode,
+        "prompt_version": VERSION,
         "passed": all(r.passed for r in resultados),
         "metrics": [r.__dict__ for r in resultados],
     }

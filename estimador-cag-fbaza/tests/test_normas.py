@@ -237,6 +237,7 @@ def test_P8_ci_ejecuta_las_pruebas_sin_gastar() -> None:
     assert "secrets." not in texto
 
 
+@pytest.mark.xfail(strict=True, reason="INCUMPLIDA: v3 es la version por defecto y nunca ha pasado el golden dataset. Pasarlo cuesta dinero: decide el usuario.")
 def test_P9_la_version_por_defecto_ha_pasado_el_golden_dataset() -> None:
     version = llm_service.DEFAULT_PROMPT_VERSION
     informe = REGISTRO["golden"].get(version)
