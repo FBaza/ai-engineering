@@ -1,0 +1,19 @@
+{
+  "golden": {
+    "v1": "evals/reports/golden_dataset_report.json",
+    "v2": null,
+    "v3": null
+  },
+  "sin_validar": [],
+  "cerradas": {
+    "estimation/v1/examples.j2": "592dd96309b2aade43ef940fb9812f35d6e172c1a9aa4b05a5691026100ffeb8",
+    "estimation/v1/system.j2": "ca7698fd7ea2f1ce36d7e749871016c5624a4f2b8c45103b19a82909fc30068f",
+    "estimation/v1/user.j2": "114d6d9860a07a2de198f0897cd78e73cba75b4645bf33f1b91586ef20f795f1",
+    "estimation/v2/examples.j2": "f29633b92f7fee3dcd423c72cfa31835295e28d3d6a80a4214c0290dd518ec18",
+    "estimation/v2/system.j2": "1d79d738646d24791382aa1069ee2dd234f9a7c93af8ebb8e4f0b98ae158045d",
+    "estimation/v2/user.j2": "4a1e1c2297756625c0a25259b5099c9d9eed9f9f3d88639294ebca83f15a2a33",
+    "estimation/v3/examples.j2": "592dd96309b2aade43ef940fb9812f35d6e172c1a9aa4b05a5691026100ffeb8",
+    "estimation/v3/system.j2": "27e62bb66ac0e1cfef0d505e4f602a8827d1a5de356545192b9794c6e6ef8c7a",
+    "estimation/v3/user.j2": "fde5193249fa84f3627b3cb5beacb49cb60124266184dc50b346920993cc32ea"
+  }
+}
