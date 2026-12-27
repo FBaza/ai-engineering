@@ -221,6 +221,18 @@ def cambios_generales(caso: dict, turnos: list[dict]) -> list[dict]:
     return filas
 
 
+def bajadas_al_anadir(caso: dict, turnos: list[dict]) -> list[str]:
+    """Aviso para leer a mano, no cuenta en el veredicto: tareas que bajan cuando se ha pedido anadir algo."""
+    avisos, antes = [], {}
+    for n, (mensaje, turno) in enumerate(zip(caso["mensajes"], turnos), start=1):
+        salida = turno["salida"]
+        if mensaje["efecto"] == "sube" and antes:
+            avisos += [f"conversacion {caso['id']}, mensaje {n}: {t} {a:g} -> {d:g} h" for t, (a, d) in _movidas(antes, salida).items() if d < a]
+        if salida.get("total_hours") is not None:
+            antes = salida
+    return avisos
+
+
 def veredicto(comprobaciones: list[Comprobacion], completas: bool = True) -> dict:
     por_punto = {p: [c.ok for c in comprobaciones if c.punto == p] for p in PUNTOS}
     resto = [c.ok for c in comprobaciones if c.punto not in SIN_FALLOS]
@@ -323,6 +335,7 @@ def medir(casos: list[dict], version: str, tope: float, hilos: int = 5) -> dict:
         "version": version, "coste_usd": round(contador.gastado, 4), "llamadas": contador.llamadas,
         "veredicto": veredicto(comprobaciones, completas), "comprobaciones": [asdict(k) for k in comprobaciones],
         "cambios_generales": [f for caso, c in zip(casos, conversaciones) for f in cambios_generales(caso, c["turnos"])],
+        "avisos": [a for caso, c in zip(casos, conversaciones) for a in bajadas_al_anadir(caso, c["turnos"])],
         "conversaciones": conversaciones,
     }
 
@@ -353,6 +366,8 @@ def main() -> None:
     for k in comprobaciones:
         if not k.ok:
             print(f"FALLO conversacion {k.conversacion}, mensaje {k.mensaje}, punto {k.punto}: {k.detalle}")
+    for aviso in informe["avisos"]:
+        print(f"AVISO, baja al anadir: {aviso}")
     for c in informe["conversaciones"]:
         if c["error"]:
             print(f"INCOMPLETA conversacion {c['id']}: {c['error']}")

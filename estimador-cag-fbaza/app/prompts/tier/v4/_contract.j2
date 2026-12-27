@@ -22,7 +22,7 @@ El usuario ya tiene esta estimacion. Tu respuesta es otra forma de verla.
 <output_schema>
 Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:
 {% if versiones %}
-{"changed": [{"id": integer, "name": string o null, "hours": number, "reason": string}], "added": [{"name": string, "hours": number, "confidence_pct": number, "reason": string}], "removed": [{"id": integer, "reason": string}], "hourly_rate_eur": number o null, "assumptions": [string] o null, "optional_extras": [{"name": string, "hours": number}] o null, "view": {{ view_schema }}, "answer": string}
+{"changed": [{"id": integer, "name": string o null, "hours_before": number, "hours_after": number, "reason": string}], "added": [{"name": string, "hours": number, "confidence_pct": number, "reason": string}], "removed": [{"id": integer, "reason": string}], "hourly_rate_eur": number o null, "assumptions": [string] o null, "optional_extras": [{"name": string, "hours": number}] o null, "view": {{ view_schema }}, "answer": string}
 {% else %}
 {"estimate": {"items": [{"name": string, "hours": number, "cost_eur": number, "confidence_pct": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null, "view": {{ view_schema }} o null, "answer": string}
 {% endif %}

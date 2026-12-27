@@ -12,12 +12,12 @@ from pydantic import BaseModel
 if TYPE_CHECKING:  # estimaciones.py usa este modulo
     from app.estimaciones import Version
 
-DE_LA_ESTIMACION = frozenset({"HORAS", "COSTE", "SEMANAS"})
+DE_LA_ESTIMACION = frozenset({"HORAS", "COSTE", "SEMANAS", "PERSONAS"})
 DEL_CAMBIO = frozenset({"CAMBIO_HORAS", "CAMBIO_COSTE"})
 
 # Si el modelo repite la unidad detras ("[HORAS] horas"), se absorbe.
-_MARCADOR = re.compile(r"\[(CAMBIO_HORAS|CAMBIO_COSTE|HORAS|COSTE|SEMANAS)\](?:\s*(?:horas?|h|euros?|eur|\u20ac|semanas?)(?!\w))?", re.IGNORECASE)
-_PARECIDO = re.compile(r"\[((?:CAMBIO|HORAS|COSTE|SEMANAS)[A-Z_]*)\]", re.IGNORECASE)
+_MARCADOR = re.compile(r"\[(CAMBIO_HORAS|CAMBIO_COSTE|HORAS|COSTE|SEMANAS|PERSONAS)\](?:\s*(?:horas?|h|euros?|eur|\u20ac|semanas?|personas?)(?!\w))?", re.IGNORECASE)
+_PARECIDO = re.compile(r"\[((?:CAMBIO|HORAS|COSTE|SEMANAS|PERSONAS)[A-Z_]*)\]", re.IGNORECASE)
 
 
 def comprobar_marcadores(respuesta: BaseModel, permitidos: frozenset[str]) -> None:
@@ -44,6 +44,7 @@ def valores(versiones: "list[Version]", cambia: bool) -> dict[str, str]:
         "HORAS": _con_unidad(v.total_hours, "hora"),
         "COSTE": f"{_numero(round(v.total_cost_eur))} \u20ac",
         "SEMANAS": _con_unidad(minimo, "semana") if minimo == maximo else f"{minimo}-{maximo} semanas",
+        "PERSONAS": _con_unidad(v.personas, "persona"),
         "CAMBIO_HORAS": _con_unidad(round(abs(v.total_hours - anterior.total_hours), 1), "hora"),
         "CAMBIO_COSTE": f"{_numero(round(abs(v.total_cost_eur - anterior.total_cost_eur)))} \u20ac",
     }

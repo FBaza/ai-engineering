@@ -146,6 +146,8 @@ class MemoryUpdate(BaseModel):
 
     project_name: str | None = None
     assumed_team_size: float | None = None
+    development_team_quote: str | None = None
+    """Desde v4: donde dice el usuario cuantos van a desarrollarlo. Ver solo_equipo_citado()."""
     agreed_scope: str | None = None
     technologies_added: list[str] = Field(default_factory=list)
     technologies_discarded: list[str] = Field(default_factory=list)
@@ -156,6 +158,12 @@ class MemoryUpdate(BaseModel):
     @classmethod
     def _null_es_lista_vacia(cls, valor: list | None) -> list:
         return [] if valor is None else valor
+
+    def solo_equipo_citado(self, user_turn: str) -> "MemoryUpdate":
+        """Descarta un equipo que el usuario no haya dicho: el extractor recogia a veces el que
+        proponia el asistente, y con el cambiaban las semanas de la estimacion (D-079)."""
+        cita, dicho = (" ".join(t.lower().split()) for t in (self.development_team_quote or "", user_turn))
+        return self if cita and cita in dicho else self.model_copy(update={"assumed_team_size": None})
 
     def aplicar(self, metadata: ProjectMetadata) -> ProjectMetadata:
         descartadas_ahora = {t.lower() for t in self.technologies_discarded}

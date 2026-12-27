@@ -67,7 +67,7 @@ class ModeloIdeal:
             if mensaje["efecto"] == "sube":
                 respuesta["added"] = [{"name": "Lo nuevo", "hours": 20, "confidence_pct": 70, "reason": "Lo pides"}]
             if mensaje["efecto"] == "baja":
-                respuesta["changed"] = [{"id": 1, "name": "Sin " + mensaje.get("relacionadas", ["lo recortado"])[0], "hours": 10, "reason": "Lo quitas"}]
+                respuesta["changed"] = [{"id": 1, "name": "Sin " + mensaje.get("relacionadas", ["lo recortado"])[0], "hours_before": float(re.search(r"^\[1\] .*: ([\d.]+) h$", inicio, re.MULTILINE)[1]), "hours_after": 10, "reason": "Lo quitas"}]
             if "tarifa" in mensaje:
                 respuesta["hourly_rate_eur"] = mensaje["tarifa"]
         return {
@@ -140,6 +140,13 @@ def _poner(zona: str, **valores):
 )
 def test_cada_fallo_se_detecta(ideal: dict, caso: int, mensaje: int, estropear, punto: int) -> None:
     assert punto in _fallos(ideal, caso, mensaje, estropear)
+
+
+def test_una_tarea_que_baja_al_anadir_se_avisa_sin_contar_como_fallo(ideal: dict) -> None:
+    turnos = copy.deepcopy(ideal["conversaciones"][0]["turnos"])
+    assert ev.bajadas_al_anadir(CASOS[1], turnos) == []
+    turnos[2]["salida"]["changes"].append({"name": "Pedidos", "before": 50, "after": 20, "delta": -30, "reason": ""})
+    assert ev.bajadas_al_anadir(CASOS[1], turnos) == ["conversacion 1, mensaje 3: Pedidos 50 -> 20 h"]
 
 
 def test_una_tarea_relacionada_o_transversal_si_puede_cambiar(ideal: dict) -> None:

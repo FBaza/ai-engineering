@@ -10,7 +10,8 @@
     "structured_output/v4",
     "critic/v4",
     "boss/v4",
-    "shared/v4"
+    "shared/v4",
+    "memory/v4"
   ],
   "cerradas": {
     "estimation/v1/examples.j2": "592dd96309b2aade43ef940fb9812f35d6e172c1a9aa4b05a5691026100ffeb8",

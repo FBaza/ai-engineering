@@ -193,6 +193,8 @@ def actualizar_metadata_llm_extractor(
         info.update(cost_usd=resultado["cost_usd"] or 0.0, latency_ms=resultado["latency_ms"] or 0.0)
         finish_reason = resultado["finish_reason"]
         cambios = MemoryUpdate.model_validate_json(extraer_primer_json(resultado["estimation"]))
+        if existe("memory", "_team_rule.j2", prompt_version):
+            cambios = cambios.solo_equipo_citado(user_turn)
         return cambios.aplicar(metadata), {**info, "ok": True}
     except (LLMServiceError, ValueError) as exc:
         # Solo el tipo: el mensaje de Pydantic incluye fragmentos del contenido (PII, D-058).

@@ -1,0 +1,571 @@
+{
+  "generated_at": "2026-12-27T08:33:48.478645+00:00",
+  "prompt_versions": [
+    "v4"
+  ],
+  "cases_total": 17,
+  "cases_passing": 15,
+  "rows": [
+    {
+      "id": "case-01-landing-free-text",
+      "category": "small_bounded",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['formulario', 'landing'] de ['formulario', 'landing']"
+        }
+      ]
+    },
+    {
+      "id": "case-02-booking-widget-phases",
+      "category": "small_bounded",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=96.0 vs total_hours=96.0; suma_coste=5280.0 vs total_cost_eur=5280.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=96.0 (esperado (20.0, 120.0)), total_cost_eur=5280.0 (esperado (1200.0, 9000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['reserva', 'calendario', 'email'] de ['reserva', 'calendario', 'email']"
+        }
+      ]
+    },
+    {
+      "id": "case-03-internal-tool-developer",
+      "category": "small_bounded",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=98.0h vs total_hours_range=(98.0,108)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[98.0, 108] vs esperado (15.0, 130.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['incidencia', 'nota'] de ['incidencia', 'nota']"
+        }
+      ]
+    },
+    {
+      "id": "case-04-crud-pm",
+      "category": "small_bounded",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=2.0sem vs duration_weeks_range=(2,3)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[2, 3] vs esperado (1.0, 3.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-05-admin-panel-line-items",
+      "category": "medium_components",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=206.0 vs total_hours=206.0; suma_coste=11330.0 vs total_cost_eur=11330.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=206.0 (esperado (150.0, 350.0)), total_cost_eur=11330.0 (esperado (9000.0, 25000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.75,
+          "passed": true,
+          "details": "encontrados=['usuario', 'rol', 'informe'] de ['usuario', 'rol', 'auditoria', 'informe']"
+        }
+      ]
+    },
+    {
+      "id": "case-06-dashboard-reports-pm",
+      "category": "medium_components",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=2.0999999999999996sem vs duration_weeks_range=(3,3)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[3, 3] vs esperado (4.0, 9.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-07-crud-complex-developer",
+      "category": "medium_components",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=160.0h vs total_hours_range=(160.0,176)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[160.0, 176] vs esperado (180.0, 400.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['pedido', 'estado', 'historial'] de ['pedido', 'estado', 'historial']"
+        }
+      ]
+    },
+    {
+      "id": "case-08-knowledge-base-phases",
+      "category": "medium_components",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=100.0 vs total_hours=100.0; suma_coste=5500.0 vs total_cost_eur=5500.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=100.0 (esperado (150.0, 350.0)), total_cost_eur=5500.0 (esperado (9000.0, 25000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.67,
+          "passed": true,
+          "details": "encontrados=['buscador', 'voto'] de ['articulo', 'buscador', 'voto']"
+        }
+      ]
+    },
+    {
+      "id": "case-09-web-saas-free-text",
+      "category": "medium_components",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['tablero', 'tarea', 'comentario'] de ['tablero', 'tarea', 'comentario']"
+        }
+      ]
+    },
+    {
+      "id": "case-10-fintech-compliance-executive",
+      "category": "large_external_deps",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 29780.0, 'max_eur': 32758}, duration_range={'min_weeks': 6, 'max_weeks': 7}"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 0.0,
+          "passed": false,
+          "details": "cost_range={'min_eur': 29780.0, 'max_eur': 32758} vs (60000.0, 180000.0); duration_range={'min_weeks': 6, 'max_weeks': 7} vs (16.0, 32.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_executive: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-11-microservices-developer",
+      "category": "large_external_deps",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=710.0h vs total_hours_range=(710.0,781)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[710.0, 781] vs esperado (500.0, 1400.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['kubernetes', 'terraform', 'helm', 'grpc', 'kubernetes'] de ['kubernetes', 'terraform', 'helm', 'grpc', 'kubernetes']"
+        }
+      ]
+    },
+    {
+      "id": "case-12-data-pipeline-line-items",
+      "category": "large_external_deps",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=186.0 vs total_hours=186.0; suma_coste=10230.0 vs total_cost_eur=10230.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 0.0,
+          "passed": false,
+          "details": "total_hours=186.0 (esperado (400.0, 1100.0)), total_cost_eur=10230.0 (esperado (24000.0, 70000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['kafka', 'spark', 'delta lake', 'snowflake'] de ['kafka', 'spark', 'delta lake', 'snowflake']"
+        }
+      ]
+    },
+    {
+      "id": "case-13-multi-payment-gateway-phases",
+      "category": "large_external_deps",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=220.0 vs total_hours=220.0; suma_coste=12100.0 vs total_cost_eur=12100.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=220.0 (esperado (350.0, 900.0)), total_cost_eur=12100.0 (esperado (21000.0, 55000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.67,
+          "passed": true,
+          "details": "encontrados=['stripe', 'paypal'] de ['stripe', 'paypal', 'reconciliacion']"
+        }
+      ]
+    },
+    {
+      "id": "case-14-realtime-notifications-pm",
+      "category": "large_external_deps",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=4.2sem vs duration_weeks_range=(5,5)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[5, 5] vs esperado (10.0, 24.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-15-vague-scope-executive",
+      "category": "ambiguous",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 10230.0, 'max_eur': 11253}, duration_range={'min_weeks': 3, 'max_weeks': 3}"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "confidence_level=medium (se espera low/medium, nunca high, en un caso ambiguo/limite)"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_executive: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-16-ambiguous-free-text",
+      "category": "ambiguous",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=free_text: sin campo estructural de incertidumbre, delegado al juez LLM."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    },
+    {
+      "id": "case-19-impossible-deadline-executive",
+      "category": "edge_contradiction",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 19525.0, 'max_eur': 21478}, duration_range={'min_weeks': 11, 'max_weeks': 12}"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "confidence_level=low (se espera low/medium, nunca high, en un caso ambiguo/limite)"
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_executive: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    }
+  ]
+}

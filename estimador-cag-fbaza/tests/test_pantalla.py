@@ -305,7 +305,7 @@ def test_cambiar_de_vista_conserva_la_estimacion_y_muestra_los_cambios(llm: LLMS
     })
     _enviar(at, "Anade pago con tarjeta")
     assert "+100 horas" in _todo(at)
-    llm.memoria = json.dumps({"assumed_team_size": 4})
+    llm.memoria = json.dumps({"assumed_team_size": 4, "development_team_quote": "somos 4"})
     llm.respuesta = json.dumps({"answer": "Con 4 personas.", "view": VISTAS_V4[Tier.EXECUTIVE]})
     _enviar(at, "Ahora somos 4")
     assert "Cambian el equipo, la duración" in _todo(at)

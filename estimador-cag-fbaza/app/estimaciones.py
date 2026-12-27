@@ -91,8 +91,11 @@ class Version(BaseModel):
 
 
 class TareaCambiada(BaseModel):
+    """Con las horas de antes y de despues: con un solo campo, el modelo daba a veces lo que sumaba (D-079)."""
+
     id: int
-    hours: float = Field(..., ge=0)
+    hours_before: float = Field(..., ge=0)
+    hours_after: float = Field(..., ge=0)
     name: str | None = None
     reason: str
 
@@ -132,7 +135,8 @@ class ActualizacionEstimacion(BaseModel):
 
 def esquema_actualizacion(vigente: Version) -> type[ActualizacionEstimacion]:
     """Rechaza tareas que no existen: asi el reintento le devuelve el error al modelo."""
-    ids = {t.id for t in vigente.tasks}
+    horas = {t.id: t.hours for t in vigente.tasks}
+    ids = set(horas)
 
     class ActualizacionValidada(ActualizacionEstimacion):
         @model_validator(mode="after")
@@ -140,6 +144,8 @@ def esquema_actualizacion(vigente: Version) -> type[ActualizacionEstimacion]:
             desconocidas = {c.id for c in [*self.changed, *self.removed]} - ids
             if desconocidas:
                 raise ValueError(f"No existen las tareas {sorted(desconocidas)}. Ids validos: {sorted(ids)}")
+            if otras := {c.id: horas[c.id] for c in self.changed if abs(c.hours_before - horas[c.id]) > 0.05}:
+                raise ValueError(f"hours_before no coincide con las horas vigentes de estas tareas: {otras}")
             if {q.id for q in self.removed} >= ids and not self.added:
                 raise ValueError("No se pueden quitar todas las tareas sin anadir ninguna")
             return self
@@ -179,7 +185,7 @@ def aplicar(vigente: Version, cambios: ActualizacionEstimacion, mensaje: str) ->
         if cambio is not None:
             tarifa = tarea.cost_eur / tarea.hours if tarea.hours else tarifa_media
             nueva = tarea.model_copy(
-                update={"name": cambio.name or tarea.name, "hours": cambio.hours, "cost_eur": round(cambio.hours * tarifa, 2)}
+                update={"name": cambio.name or tarea.name, "hours": cambio.hours_after, "cost_eur": round(cambio.hours_after * tarifa, 2)}
             )
             if nueva != tarea:
                 motivos[tarea.id] = cambio.reason

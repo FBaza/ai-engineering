@@ -14,5 +14,5 @@
 
 <output_schema>
 Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto, sin texto adicional antes ni despues:
-{"changed": [{"id": integer, "name": string o null, "hours": number, "reason": string}], "added": [{"name": string, "hours": number, "confidence_pct": number, "reason": string}], "removed": [{"id": integer, "reason": string}], "hourly_rate_eur": number o null, "assumptions": [string] o null, "optional_extras": [{"name": string, "hours": number}] o null, "text": string o null, "answer": string}
+{"changed": [{"id": integer, "name": string o null, "hours_before": number, "hours_after": number, "reason": string}], "added": [{"name": string, "hours": number, "confidence_pct": number, "reason": string}], "removed": [{"id": integer, "reason": string}], "hourly_rate_eur": number o null, "assumptions": [string] o null, "optional_extras": [{"name": string, "hours": number}] o null, "text": string o null, "answer": string}
 </output_schema>

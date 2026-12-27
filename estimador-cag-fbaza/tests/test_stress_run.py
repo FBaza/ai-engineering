@@ -32,7 +32,7 @@ class LLMSimulado:
                 fases = [{"name": n, "hours": 50, "cost_eur": 2750, "confidence_pct": 80} for n in ("A", "B")]
                 texto = json.dumps({"answer": "Hecho", "estimate": {"phases": fases, "total_hours": 1, "total_cost_eur": 1, "assumptions": []}})
             elif horas < 0:
-                texto = json.dumps({"answer": "Hecho", "changed": [{"id": 1, "hours": 50 + horas, "reason": "r"}]})
+                texto = json.dumps({"answer": "Hecho", "changed": [{"id": 1, "hours_before": 50, "hours_after": 50 + horas, "reason": "r"}]})
             else:
                 texto = json.dumps({"answer": "Hecho", "added": [{"name": f"T{self.turno}", "hours": horas, "reason": "r"}] if horas else []})
         return {

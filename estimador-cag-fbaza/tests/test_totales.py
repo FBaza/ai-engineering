@@ -27,6 +27,7 @@ def _version(numero: int, horas: float, equipo: int | None = None) -> Version:
         ("Son [HORAS] y [COSTE], en [SEMANAS].", "Son 340 horas y 18.700 \u20ac, en 5-6 semanas."),
         ("Son [HORAS] horas, [COSTE] EUR y [semanas] semanas.", "Son 340 horas, 18.700 \u20ac y 5-6 semanas."),
         ("Baja [CAMBIO_HORAS] ([CAMBIO_COSTE]).", "Baja 12,5 horas (688 \u20ac)."),
+        ("Con [PERSONAS] personas.", "Con 2 personas."),
         ("La tarea [3] sigue igual.", "La tarea [3] sigue igual."),
     ],
 )

@@ -47,7 +47,7 @@ def _cambios(**campos) -> ActualizacionEstimacion:
 
 
 def test_lo_que_no_se_menciona_no_cambia(v1: Version) -> None:
-    v2 = aplicar(v1, _cambios(changed=[{"id": 2, "name": "Avisos por email", "hours": 30, "reason": "Email en vez de SMS"}]), "Email")
+    v2 = aplicar(v1, _cambios(changed=[{"id": 2, "name": "Avisos por email", "hours_before": 36, "hours_after": 30, "reason": "Email en vez de SMS"}]), "Email")
     assert v2.tasks[0] == v1.tasks[0] and v2.tasks[2] == v1.tasks[2]
     assert (v2.tasks[1].name, v2.tasks[1].hours, v2.tasks[1].cost_eur) == ("Avisos por email", 30, 1650)
     assert v1.tasks[1].hours == 36
@@ -55,7 +55,7 @@ def test_lo_que_no_se_menciona_no_cambia(v1: Version) -> None:
 
 def test_una_pregunta_no_crea_version(v1: Version) -> None:
     assert aplicar(v1, _cambios(), "Por que?") is None
-    assert aplicar(v1, _cambios(changed=[{"id": 1, "hours": 72, "reason": "igual"}], text="otra redaccion"), "Por que?") is None
+    assert aplicar(v1, _cambios(changed=[{"id": 1, "hours_before": 72, "hours_after": 72, "reason": "igual"}], text="otra redaccion"), "Por que?") is None
 
 
 def test_diferencias_entre_versiones_cualesquiera(v1: Version) -> None:
@@ -87,6 +87,16 @@ def test_los_extras_no_suman(v1: Version) -> None:
 def test_una_tarea_inexistente_se_rechaza_para_reintentar(v1: Version) -> None:
     with pytest.raises(ValidationError, match="No existen las tareas"):
         esquema_actualizacion(v1)(answer="x", removed=[{"id": 99, "reason": "x"}])
+
+
+def test_dar_lo_que_se_suma_como_si_fuera_el_total_se_detecta(v1: Version) -> None:
+    """Para anadir 20 h a una tarea de 72, el modelo llego a contestar 20 (D-079)."""
+    esquema = esquema_actualizacion(v1)
+    with pytest.raises(ValidationError, match="hours_before no coincide"):
+        esquema(answer="x", changed=[{"id": 1, "hours_before": 0, "hours_after": 20, "reason": "chat"}])
+    with pytest.raises(ValidationError):
+        esquema(answer="x", changed=[{"id": 1, "hours": 20, "reason": "chat"}])
+    assert aplicar(v1, esquema(answer="x", changed=[{"id": 1, "hours_before": 72, "hours_after": 92, "reason": "chat"}]), "m").total_hours == 148
 
 
 # --- Duracion (D-075)
@@ -122,7 +132,7 @@ class LLMSimulado:
     def __call__(self, mensajes, max_tokens, proveedor_preferido=None, response_format=None) -> dict:
         inicio = mensajes[0]["content"]
         if "Mantienes la memoria" in inicio:
-            texto = json.dumps({"facts_added": ["Presupuesto: 50.000 EUR"], "assumed_team_size": self.equipos.pop(0) if self.equipos else None})
+            texto = json.dumps({"facts_added": ["Presupuesto: 50.000 EUR"], "assumed_team_size": self.equipos.pop(0) if self.equipos else None, "development_team_quote": "somos"})
         elif "Eres un revisor" in inicio:
             self.revisor.append(inicio)
             texto = '{"issues": []}'

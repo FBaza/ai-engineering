@@ -345,3 +345,19 @@ def test_la_edicion_manual_de_la_ficha_llega_al_prompt() -> None:
     )
     system, _user = render_estimation_prompt(request, version="v3", project_metadata=sesion.metadata_activa())
     assert "80.000 EUR" in system
+
+
+@pytest.mark.parametrize(
+    ("cita", "equipo"),
+    [("Somos  4 desarrolladores", 4), ("equipo de 4 personas", None), (None, None), ("", None)],
+    ids=["lo dice el usuario", "lo propone el asistente", "sin cita", "cita vacia"],
+)
+@pytest.mark.parametrize("version", ["v3", "v4"])
+def test_desde_v4_el_equipo_solo_cuenta_si_lo_dice_el_usuario(monkeypatch: pytest.MonkeyPatch, version: str, cita: str | None, equipo: int | None) -> None:
+    respuesta = {"assumed_team_size": 4, "development_team_quote": cita, "facts_added": ["Una web"]}
+    monkeypatch.setattr(llm_wrapper, "generar_respuesta_chat", lambda *a, **k: {
+        "estimation": json.dumps(respuesta), "cost_usd": 0.0, "latency_ms": 1.0, "finish_reason": "stop",
+    })
+    memoria, info = llm_service.actualizar_metadata_llm_extractor(ProjectMetadata(), "Una web. Somos 4\ndesarrolladores.", "Con un equipo de 4 personas.", prompt_version=version)
+    assert info["ok"] and memoria.additional_facts == ["Una web"]
+    assert memoria.assumed_team_size == (equipo if version == "v4" else 4)

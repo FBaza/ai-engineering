@@ -34,7 +34,7 @@ from app.main import app
 from app.prompts.loader import DEFAULT_PROMPT_VERSION
 from evals.dataset import GoldenCase, load_dataset
 from evals.llm_judge import evaluar_scope_coherence
-from evals.metrics import run_all_metrics
+from evals.metrics import MetricResult, run_all_metrics
 
 pytestmark = pytest.mark.asyncio
 
@@ -132,7 +132,10 @@ def informe_evals(request) -> list[dict]:
 @pytest.mark.parametrize("case", _parametros_casos())
 async def test_golden_case_metricas_deterministas(case: GoldenCase, informe_evals: list[dict]) -> None:
     payload = await _resolver_caso(case)
-    resultados = run_all_metrics(case, payload)
+    try:
+        resultados = run_all_metrics(case, payload)
+    except KeyError as exc:  # sin estimacion no hay cifras: es un fallo del caso y tiene que constar en el informe
+        resultados = [MetricResult("EstimacionPresente", 0.0, False, f"la respuesta no trae {exc}: {payload.get('structured_output')}")]
 
     fila = {
         "id": case.id,

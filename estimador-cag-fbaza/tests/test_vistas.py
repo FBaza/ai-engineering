@@ -48,7 +48,7 @@ class Conversacion:
     def _llm(self, mensajes, max_tokens, proveedor_preferido=None, response_format=None) -> dict:
         inicio = mensajes[0]["content"]
         if "Mantienes la memoria" in inicio:
-            respuesta = {"assumed_team_size": self.equipo}
+            respuesta = {"assumed_team_size": self.equipo, "development_team_quote": "una web"}
         elif "Eres un revisor" in inicio:
             respuesta = {"issues": []}
         else:
