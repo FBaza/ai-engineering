@@ -46,12 +46,12 @@ Donde haya varias repeticiones, una diferencia solo se da por real si los rangos
 
 ## Cómo se ejecuta
 
-En tres partes, con un tope de gasto cada una (1,55 USD en total; previsto, unos 1,25). El programa se niega a sobrescribir un CSV existente.
+En tres partes, con un tope de gasto cada una (1,39 USD en total; previsto, unos 1,25). El programa se niega a sobrescribir un CSV existente.
 
 ```
-uv run python -m evals.stress.run --prompt-version v4 --repeats 1 --max-cost 0.65 --output evals/stress/results_v2_heuristica.csv
-uv run python -m evals.stress.run --prompt-version v4 --repeats 3 --scenarios contradiction --memory llm_extractor --attachment-sizes "" --max-cost 0.55 --output evals/stress/results_v2_llm.csv
-uv run python -m evals.stress.run --prompt-version v4 --scenarios "" --attachment-sizes "" --screen 1 --max-cost 0.35 --output evals/stress/results_v2_pantalla.csv
+uv run python -m evals.stress.run --prompt-version v4 --repeats 1 --max-cost 0.59 --output evals/stress/results_v2_heuristica.csv
+uv run python -m evals.stress.run --prompt-version v4 --repeats 3 --scenarios contradiction --memory llm_extractor --attachment-sizes "" --max-cost 0.48 --output evals/stress/results_v2_llm.csv
+uv run python -m evals.stress.run --prompt-version v4 --scenarios "" --attachment-sizes "" --screen 1 --max-cost 0.32 --output evals/stress/results_v2_pantalla.csv
 ```
 
 Se ejecuta en el mismo proceso, como la versión 1. El modo servidor (`--http`) funciona, comprobado el 27/12 con 6 mensajes, pero no mide la memoria ni aplica el tope.
@@ -71,10 +71,11 @@ El 27/12/2026, antes de ejecutar este test, se midió la calidad de v4. El míni
 | 1 | `7c73d1e` | 15 | No cumple |
 | 2 | `3d330b4`, la que se somete a este test | 16 (18 con el criterio nuevo) | No cumple |
 | 3 | `f590e36`, descartada | 11 con el criterio nuevo | No se repitieron |
-| 4 | `cdc0578`, descartada | Se paró antes de terminar, sin resultado | No se repitieron |
+| 4 | `cdc0578`, descartada | 17 con el criterio nuevo | No se repitieron |
 
 - **Criterio nuevo**: en un encargo vago, contradictorio o imposible, preguntar en vez de dar una cifra es un acierto. Lo fijó el autor del proyecto después de ver las dos primeras mediciones y antes de la tercera.
-- **Mediciones 3 y 4**: se intentó que el estimador siguiera una regla explícita sobre cuándo preguntar. La primera redacción hacía que preguntara casi siempre. La segunda se descartó sin conocer su nota, porque el autor prefirió el comportamiento anterior, en el que decide el modelo. El código se devolvió al de la medición 2.
+- **Mediciones 3 y 4**: se intentó que el estimador siguiera una regla explícita sobre cuándo preguntar. La primera redacción hacía que preguntara casi siempre. La segunda se paró una vez antes de terminar y se midió completa después, con el umbral fijado de antemano: se adoptaba con 18 o más, la nota de la medición 2 con el mismo criterio. Sacó 17 y se descartó. Un caso de diferencia en una sola ejecución no demuestra que sea peor. El código es el de la medición 2, en el que decide el modelo.
+- **Ejecución interrumpida**: este test se lanzó una vez y se paró tras 4 mensajes, para hacer antes la medición 4. Esos datos no se usan.
 - **Regla inicial**: si v4 no aprobaba, se usaba v3. Se cambió después de ver los resultados, porque v3 rehace la estimación en cada mensaje y nunca se ha medido, y el objetivo de la versión 2 es que la estimación no cambie sola.
 - **Consecuencia**: el criterio de calidad de la tabla **no se cumple**, y así debe constar en el informe. Este test mide coste, latencia y memoria, no si las estimaciones son acertadas.
 

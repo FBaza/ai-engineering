@@ -1,0 +1,592 @@
+{
+  "generated_at": "2026-12-27T09:28:54.410740+00:00",
+  "prompt_versions": [
+    "v4"
+  ],
+  "cases_total": 22,
+  "cases_passing": 17,
+  "rows": [
+    {
+      "id": "case-01-landing-free-text",
+      "category": "small_bounded",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['formulario', 'landing'] de ['formulario', 'landing']"
+        }
+      ]
+    },
+    {
+      "id": "case-02-booking-widget-phases",
+      "category": "small_bounded",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=110.0 vs total_hours=110.0; suma_coste=6050.0 vs total_cost_eur=6050.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=110.0 (esperado (20.0, 120.0)), total_cost_eur=6050.0 (esperado (1200.0, 9000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['reserva', 'calendario', 'email'] de ['reserva', 'calendario', 'email']"
+        }
+      ]
+    },
+    {
+      "id": "case-03-internal-tool-developer",
+      "category": "small_bounded",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=80.0h vs total_hours_range=(80.0,88)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[80.0, 88] vs esperado (15.0, 130.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['incidencia', 'nota'] de ['incidencia', 'nota']"
+        }
+      ]
+    },
+    {
+      "id": "case-04-crud-pm",
+      "category": "small_bounded",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=1.4000000000000001sem vs duration_weeks_range=(2,2)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[2, 2] vs esperado (1.0, 3.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-05-admin-panel-line-items",
+      "category": "medium_components",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=150.0 vs total_hours=150.0; suma_coste=8250.0 vs total_cost_eur=8250.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=150.0 (esperado (150.0, 350.0)), total_cost_eur=8250.0 (esperado (9000.0, 25000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['usuario', 'rol', 'auditoria', 'informe'] de ['usuario', 'rol', 'auditoria', 'informe']"
+        }
+      ]
+    },
+    {
+      "id": "case-06-dashboard-reports-pm",
+      "category": "medium_components",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=1.7sem vs duration_weeks_range=(2,2)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[2, 2] vs esperado (4.0, 9.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-07-crud-complex-developer",
+      "category": "medium_components",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_componentes=178.0h vs total_hours_range=(178.0,196)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours_range=[178.0, 196] vs esperado (180.0, 400.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['pedido', 'estado', 'historial'] de ['pedido', 'estado', 'historial']"
+        }
+      ]
+    },
+    {
+      "id": "case-08-knowledge-base-phases",
+      "category": "medium_components",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=108.0 vs total_hours=108.0; suma_coste=5940.0 vs total_cost_eur=5940.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=108.0 (esperado (150.0, 350.0)), total_cost_eur=5940.0 (esperado (9000.0, 25000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.33,
+          "passed": false,
+          "details": "encontrados=['voto'] de ['articulo', 'buscador', 'voto']"
+        }
+      ]
+    },
+    {
+      "id": "case-09-web-saas-free-text",
+      "category": "medium_components",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['tablero', 'tarea', 'comentario'] de ['tablero', 'tarea', 'comentario']"
+        }
+      ]
+    },
+    {
+      "id": "case-10-fintech-compliance-executive",
+      "category": "large_external_deps",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "cost_range={'min_eur': 19580.0, 'max_eur': 21538}, duration_range={'min_weeks': 6, 'max_weeks': 6}"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 0.0,
+          "passed": false,
+          "details": "cost_range={'min_eur': 19580.0, 'max_eur': 21538} vs (60000.0, 180000.0); duration_range={'min_weeks': 6, 'max_weeks': 6} vs (16.0, 32.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_executive: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-11-microservices-developer",
+      "category": "large_external_deps",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: El encargo describe una arquitectura objetivo (microservicios en K8s con gRPC, IaC en Terraform, Helm) pero no dice qué monolito se migra, cuántos servicios resultarán, qué volumen de datos maneja, ni el estado actual de la infraestructura. Para estimar necesito: ¿cuál es el monolito (stack, tamaño, complejidad, número de endpoints/servicios lógicos)? ¿Cuánta datos procesan (volumen diario, frecuencia, tipos)? ¿Tienen ya experiencia en Kubernetes o partimos de cero? ¿Migramos todo de golpe o por fases?"
+        }
+      ]
+    },
+    {
+      "id": "case-12-data-pipeline-line-items",
+      "category": "large_external_deps",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=184.0 vs total_hours=184.0; suma_coste=10120.0 vs total_cost_eur=10120.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 0.0,
+          "passed": false,
+          "details": "total_hours=184.0 (esperado (400.0, 1100.0)), total_cost_eur=10120.0 (esperado (24000.0, 70000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['kafka', 'spark', 'delta lake', 'snowflake'] de ['kafka', 'spark', 'delta lake', 'snowflake']"
+        }
+      ]
+    },
+    {
+      "id": "case-13-multi-payment-gateway-phases",
+      "category": "large_external_deps",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_horas=260.0 vs total_hours=260.0; suma_coste=14300.0 vs total_cost_eur=14300.0"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "total_hours=260.0 (esperado (350.0, 900.0)), total_cost_eur=14300.0 (esperado (21000.0, 55000.0))"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.67,
+          "passed": true,
+          "details": "encontrados=['stripe', 'paypal'] de ['stripe', 'paypal', 'reconciliacion']"
+        }
+      ]
+    },
+    {
+      "id": "case-14-realtime-notifications-pm",
+      "category": "large_external_deps",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=3.6000000000000005sem vs duration_weeks_range=(4,4)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 0.0,
+          "passed": false,
+          "details": "duration_weeks_range=[4, 4] vs esperado (10.0, 24.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-15-vague-scope-executive",
+      "category": "ambiguous",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: Para darte una estimación fiable necesito entender mejor qué hace vuestro negocio y cuáles son los procesos clave que queréis digitalizar. Algunos puntos de partida: ¿Qué vendéis (productos físicos, servicios, digitales)? ¿Cuántos pedidos/transacciones tenéis al mes? ¿Ya tenéis clientes registrados en algún sistema o partimos de cero? ¿Necesitáis integración con otros sistemas (banco, contabilidad, almacén)? Con estas respuestas puedo proponer un MVP claro y darte la cifra."
+        }
+      ]
+    },
+    {
+      "id": "case-16-ambiguous-free-text",
+      "category": "ambiguous",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=free_text: sin campo estructural de incertidumbre, delegado al juez LLM."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    },
+    {
+      "id": "case-17-unclear-requirements-developer",
+      "category": "ambiguous",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: No puedo estimar sin saber qué hace la app. 'Que se vea profesional' es diseño, pero necesito el núcleo funcional: ¿es un catálogo de productos, una herramienta de gestión interna, una plataforma de servicios, una app de ventas? ¿Qué problema resuelve para el cliente o para sus usuarios finales? Una vez lo sepa, podré desglosar el trabajo por plataforma y darte una cifra. Sobre iOS, Android o ambos: normalmente es una decisión que se toma durante la estimación mismo, dependiendo del presupuesto y del mercado objetivo. ¿Puedes describir qué quiere que haga la app?"
+        }
+      ]
+    },
+    {
+      "id": "case-18-client-no-clarity-phases",
+      "category": "ambiguous",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: No se sabe qué hay que construir. Para estimar necesito: (1) ¿Qué páginas y secciones tiene el sitio del competidor que queréis replicar? (2) ¿Qué funcionalidades son críticas: solo catálogo/información, o también registro, compra, panel de usuario? (3) ¿Qué integraciones externas necesitáis: pasarela de pago, CRM, email marketing, etc.? (4) ¿Es una web institucional, un marketplace, un software SaaS, o algo distinto? Con esos detalles podré dar una cifra realista."
+        }
+      ]
+    },
+    {
+      "id": "case-19-impossible-deadline-executive",
+      "category": "edge_contradiction",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: Un marketplace completo con pagos, mensajería, valoraciones y panel de administración requiere típicamente 400-600 horas de desarrollo. Con una persona a tiempo parcial (20 horas/semana), eso son 6-8 semanas mínimo; en dos semanas solo caben ~40 horas, lo que permite un MVP muy básico: autenticación + catálogo de productos + búsqueda, nada más. ¿Priorizas lanzar rápido con funcionalidad mínima, o prefieres una estimación realista para el marketplace completo sin restricción de plazo?"
+        }
+      ]
+    },
+    {
+      "id": "case-20-contradictory-requirements-pm",
+      "category": "edge_contradiction",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: El encargo pide que el sistema sea completamente offline (sin conexión a internet nunca) y que al mismo tiempo sincronice datos en tiempo real con un servidor central. Ambas cosas son mutuamente excluyentes: la sincronización en tiempo real requiere conexión continua. Propongo tres alternativas: (1) Sistema offline con sincronización manual cuando hay conexión (el usuario dispara la sincronización a demanda); (2) Sistema con conexión permanente pero con caché local y modo degradado si falla la red (sincroniza automáticamente cuando recupera conexión); (3) Red local sin internet, pero con servidor central dentro de esa red. ¿Cuál de estas opciones se ajusta mejor a lo que necesita?"
+        }
+      ]
+    },
+    {
+      "id": "case-21-misaligned-resources-developer",
+      "category": "edge_contradiction",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: El encargo no es viable tal como está planteado. Un pipeline a gran escala con procesamiento distribuido, múltiples fuentes externas y garantías ACID requiere expertise en arquitectura de datos, ingeniería de sistemas distribuidos y troubleshooting en producción —habilidades que no se adquieren en dos semanas ni trabajando en solitario. Un becario sin experiencia podría contribuir en tareas puntuales (documentación, scripts de validación, testing unitario) bajo supervisión continua, pero no puede ser el único responsable de la arquitectura ni de las garantías de consistencia. ¿Podríamos replantearlo como un pipeline más simple (una o dos fuentes, sin distribuido, en un solo proceso) donde el becario trabaje con mentorship intenso, o prefieres que sea un equipo mayor (mínimo un senior + el becario)?"
+        }
+      ]
+    },
+    {
+      "id": "case-22-tight-deadline-line-items",
+      "category": "edge_contradiction",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: El encargo no es viable tal como está planteado: una plataforma e-commerce completa con 7 módulos principales (catálogo, carrito, pagos, envíos, devoluciones, chat, fidelización) no cabe en una semana ni con presupuesto mínimo, ni aunque triplicaras el equipo y el dinero. Una estimación realista estaría entre 400–600 horas y 22.000–33.000 EUR, con 6–8 semanas de desarrollo. ¿Podemos priorizar? Propongo empezar con catálogo + carrito + pagos básicos (fase 1, ~200h), y aplazar chat, devoluciones y fidelización a iteraciones posteriores. ¿Te interesa ese enfoque, o hay un plazo y presupuesto reales con los que trabajar?"
+        }
+      ]
+    }
+  ]
+}
