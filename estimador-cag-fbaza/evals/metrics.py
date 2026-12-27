@@ -269,5 +269,17 @@ METRICAS_DETERMINISTAS = [
 ]
 
 
+def _sin_estimacion(case: GoldenCase, payload: dict) -> MetricResult | None:
+    """Desde v4 se puede contestar sin cifras. Es correcto preguntar cuando no se sabe que construir o el
+    encargo se contradice (categorias 4-5); en un encargo claro es un fallo. Criterio del usuario (D-080)."""
+    estructura = _estructura(case, payload)
+    if estructura is None or "estimate_changed" not in estructura or "total_hours" in estructura:
+        return None
+    ok = case.expect_uncertainty and "?" in estructura["answer"]
+    return MetricResult("EstimacionPresente", 1.0 if ok else 0.0, ok, f"sin cifras; responde: {estructura['answer']}")
+
+
 def run_all_metrics(case: GoldenCase, payload: dict) -> list[MetricResult]:
+    if (sin_cifras := _sin_estimacion(case, payload)) is not None:
+        return [sin_cifras]
     return [metrica(case, payload) for metrica in METRICAS_DETERMINISTAS]
