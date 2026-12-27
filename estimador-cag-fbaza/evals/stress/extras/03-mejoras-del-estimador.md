@@ -10,7 +10,7 @@ Las mejoras 3, 4 y 5 solo actúan con la **versión 4** de las instrucciones, qu
 
 **El problema.** El programa toma notas de lo importante: el nombre, el equipo, el presupuesto. En cada mensaje las reescribía todas. Cuando eran muchas no cabían, llegaban cortadas y se perdían.
 
-**El arreglo.** Ahora solo apunta lo que cambia, como quien tacha una línea en vez de copiar otra vez la página. Si un dato se corrige, el nuevo sustituye al viejo en un solo paso. Y si alguna vez no puede guardar las notas, la pantalla avisa.
+**El arreglo.** Ahora solo apunta lo que cambia. Si un dato se corrige, el nuevo sustituye al viejo en un solo paso. Y si alguna vez no puede guardar las notas, la pantalla avisa.
 
 **Término técnico:** memoria incremental, con una operación de corrección única (`MemoryUpdate` en [`app/sessions.py`](../../../app/sessions.py)).
 
@@ -22,7 +22,7 @@ Las mejoras 3, 4 y 5 solo actúan con la **versión 4** de las instrucciones, qu
 
 **El arreglo.** Cada cosa tiene ahora su propio límite: 2.500 tokens para la conversación y 60.000 caracteres para los documentos. Si se corta un documento o se dejan de recordar los primeros mensajes, el programa lo dice.
 
-**Término técnico:** presupuesto de contexto (`MAX_HISTORY_TOKENS` y `MAX_ATTACHMENT_CHARS` en [`app/config.py`](../../../app/config.py)). Las entradas no válidas devuelven un error claro (422) en vez de romper el servidor (500).
+**Término técnico:** límite de contexto, en inglés *context budget* (`MAX_HISTORY_TOKENS` y `MAX_ATTACHMENT_CHARS` en [`app/config.py`](../../../app/config.py)). Las entradas no válidas devuelven un error claro (422) en vez de romper el servidor (500).
 
 **Cómo sabemos que funciona.** Los cinco tamaños de documento responden, el coste crece mucho menos y el programa usa todos los datos que lee (21 de 21). Lo que falta es que no los olvide: dos mensajes después recuerda 12.
 
@@ -44,7 +44,7 @@ Las mejoras 3, 4 y 5 solo actúan con la **versión 4** de las instrucciones, qu
 
 > semanas = horas ÷ (personas × 35 horas útiles por semana), redondeando hacia arriba
 
-*Ejemplo:* 292 horas entre 2 personas son 4,2 semanas; se cuentan 5. Si nadie dice cuántas personas hay, se supone que son 2 y se avisa.
+*Ejemplo:* 292 horas entre 2 personas son 4,2 semanas; se cuentan 5. A eso se le añade un margen de hasta un 10 % más: por ejemplo, 900 horas entre 2 personas son de 13 a 15 semanas. Si nadie dice cuántas personas hay, se supone que son 2 y se avisa.
 
 En las frases, el modelo ya no escribe el total: deja un hueco y el programa lo rellena.
 
@@ -86,14 +86,14 @@ En las frases, el modelo ya no escribe el total: deja un hueco y el programa lo 
 
 Tampoco aquí se alcanzó el mínimo. Leyendo las respuestas una a una encontramos además unas 7 frases de 53 con alguna cifra equivocada, sobre todo semanas y dinero sobrante. Las respuestas completas están en el [informe](../../reports/conversaciones_v4_intento2.md).
 
-**Dos avisos.** Las horas que consideramos razonables son orientativas: no las ha revisado una persona experta. Y estas conversaciones ya se habían usado para encontrar y corregir fallos, así que no son un examen sorpresa.
+**Dos avisos.** Las horas que consideramos razonables son orientativas: no las ha revisado una persona experta. Y estas conversaciones ya se habían usado para encontrar y corregir fallos, así que no son una prueba independiente.
 
 ## Los criterios del curso y hasta dónde los llevamos
 
 | Criterio del curso | Cómo lo aplicamos | Cómo lo ampliamos |
 |---|---|---|
 | **Medir y mejorar son trabajos separados** | El primer test se hizo sin tocar el programa | Segundo test con los criterios escritos antes de medir |
-| **Un presupuesto es un contrato** | Límites de tiempo y de coste que se cumplen o no | También hay límites de conversación, de documentos y de gasto de las propias pruebas |
+| **Un límite (*budget*) es un contrato** | Límites de tiempo y de coste que se cumplen o no | También hay límites de conversación, de documentos y de gasto de las propias pruebas |
 | **Fallar en silencio es lo más peligroso** | Buscamos y encontramos una memoria congelada | Ahora los recortes y los fallos de la memoria se avisan |
 | **Comprobar con reglas exactas antes que con otra IA** | Las métricas buscan el dato exacto | Las sumas, el precio y las semanas también los calcula el código |
 | **Ampliar las pruebas sin rehacerlas** | Tres métricas nuevas con el formato que ya había | Diez conversaciones completas |
@@ -101,12 +101,12 @@ Tampoco aquí se alcanzó el mínimo. Leyendo las respuestas una a una encontram
 | **Las instrucciones del modelo van en plantillas con versión** | Cuatro versiones, fuera del código | Una prueba avisa si alguien toca una versión ya cerrada |
 | **No depender de un solo proveedor** | Cambio automático a otro | Antes de cambiar, espera y repite |
 
-Para no olvidarlos, los escribimos como una lista de 56 normas en [`NORMAS.md`](../../../NORMAS.md). Muchas se comprueban solas, y las 342 pruebas gratuitas salen bien. Eso no quiere decir que se cumplan todas: algunas no tienen prueba automática, y lo que falta está justo debajo.
+Para no olvidarlos, los escribimos como una lista de 56 normas en [`NORMAS.md`](../../../NORMAS.md). Muchas se comprueban solas, y las 345 pruebas gratuitas salen bien. Eso no quiere decir que se cumplan todas: algunas no tienen prueba automática, y lo que falta está justo debajo.
 
 ## Lo que falta
 
-- **La puntería en proyectos grandes.** Es lo primero que mejoraríamos.
-- **Aprobar la prueba de calidad.** La versión 4 es la que viene puesta y se quedó en 16 de los 21 casos que pedíamos. Las versiones 2 y 3 no se han medido.
+- **Las estimaciones de los proyectos grandes.** Se quedan cortas. Es lo primero que mejoraríamos.
+- **Aprobar la prueba de calidad.** La versión 4 es la que viene puesta y aprobó 16 de 22 casos; el mínimo era 21. Las versiones 2 y 3 no se han medido.
 - **Preguntar siempre que haga falta.** Ante un encargo vago, el programa unas veces pregunta y otras da una cifra. Probamos una regla más estricta, no mejoró la nota y la retiramos.
 - **Recordar los documentos.** Pasados dos mensajes, solo recuerda lo que estaba al principio, y a veces dice que el dato no estaba.
 - **Filtros de entrada (*guardrails*).** Todavía no detecta mensajes malintencionados ni datos personales.
