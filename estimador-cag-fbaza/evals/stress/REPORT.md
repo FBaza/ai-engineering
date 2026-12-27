@@ -31,7 +31,7 @@ Cada conversación pone a prueba algo distinto:
 - **`pivot` (cambia de idea):** en el mensaje 5 se cambia una tecnología, React, por otra, Flutter. ¿Se enterará?
 - **`contradiction` (se contradice):** el presupuesto es de 30.000 € en el mensaje 3 y de 80.000 € en el 8. ¿Con cuál se quedará?
 
-Antes de medir pusimos dos **límites** por mensaje: tardar **8 segundos** como mucho y costar **0,02 $** como mucho. Así no hay que discutir si «va lento»: cada mensaje cumple el límite o no lo cumple. En inglés, a estos límites se los llama *budgets* (*latency budget* para el tiempo y *cost budget* para el dinero).
+Antes de medir pusimos dos **límites** por mensaje: tardar **8 segundos** como mucho y costar **0,02 $** como mucho. Así no hay que discutir si «va lento»: cada mensaje cumple el límite o no lo cumple. En inglés, a estos límites se los llama *budgets* (*latency budget* para el tiempo y *cost budget* para el dinero). El ejercicio pide poner límites, pero no dice cuáles: estos valores son un ejemplo elegido por nosotros. En un proyecto real los fijaría el cliente.
 
 ## Tabla resumen
 
@@ -106,7 +106,7 @@ N es el turno en el que se comprueba si aún recuerda el dato.
 
 **No hay un mensaje en el que todo se rompa: se desgasta poco a poco, y lo que domina es el tiempo y el coste.** El tiempo medio supera los 8 segundos de forma continua desde el turno 8 en `contradiction` y desde el 13 en `pivot`; en `growing`, solo en el primero y en el último. El coste del turno 20 multiplica por 3,3 el del turno 1 en el peor caso. La causa es una bola de nieve: en las dos conversaciones más duras, el programa escribe respuestas cada vez más largas (en `contradiction`, de 675 a 1.490 tokens de media) y en cada mensaje vuelve a leer las seis últimas. **Escribir más es lo que lo hace lento; escribir más y releer más es lo que lo hace caro.** Teníamos un límite de **mensajes**, pero no de **tokens**. Es como limitar una mochila a seis libros sin mirar lo gordos que son.
 
-**Lo que justificaría pasar a RAG son los documentos, no las conversaciones largas.** La bola de nieve se puede frenar sin cambiar de sistema, con un límite de tokens y respuestas más cortas. Con los documentos no basta: el PDF de 100 KB contiene 288.148 caracteres, unos 72.000 tokens. Solo leerlo costaría unos 0,07 $ en cada mensaje, más del triple de nuestro límite de 0,02 $. Si además sería más lento, no lo hemos podido medir. Hoy ni siquiera llega a leerlo, porque el programa solo acepta 2.000 caracteres y falla en las 12 pruebas con PDF. Quitar ese tope no lo resolvería. **RAG** (*Retrieval-Augmented Generation*) busca y lee solo los trozos útiles: es como usar el índice de un libro en vez de leerlo entero para cada pregunta.
+**Lo que justificaría pasar a RAG son los documentos, no las conversaciones largas.** La bola de nieve se puede frenar sin cambiar de sistema, con un límite de tokens y respuestas más cortas. Con los documentos no basta: el PDF de 100 KB contiene 288.148 caracteres, unos 90.000 tokens. Solo leerlo costaría unos 0,09 $ en cada mensaje, más de cuatro veces nuestro límite de 0,02 $. Si además sería más lento, no lo hemos podido medir. Hoy ni siquiera llega a leerlo, porque el programa solo acepta 2.000 caracteres y falla en las 12 pruebas con PDF. Quitar ese tope no lo resolvería. **RAG** (*Retrieval-Augmented Generation*) busca y lee solo los trozos útiles: es como usar el índice de un libro en vez de leerlo entero para cada pregunta.
 
 ---
 
@@ -197,7 +197,7 @@ El ejercicio pide **medir sin mejorar**, y así se hizo: todo lo anterior descri
 
 | Extra | Qué aporta | Resultado |
 |---|---|---|
-| [Segundo stress test](extras/01-segundo-stress-test.md) | Repite las mismas conversaciones con el programa mejorado y con los criterios escritos antes de medir | Cumple 5 de 7 criterios. No cumple el de calidad (16 de 22 casos; hacían falta 21) ni el de coste: el mensaje 20 cuesta más de 1,5 veces lo que el primero |
+| [Segundo stress test](extras/01-segundo-stress-test.md) | Repite las mismas conversaciones con el programa mejorado y con los criterios escritos antes de medir | Cumple 5 de los [7 criterios](extras/01-segundo-stress-test.md#los-7-criterios). No cumple el de calidad (16 de 22 casos; hacían falta 21) ni el de coste: el mensaje 20 cuesta más de 1,5 veces lo que el primero |
 | [Comparación entre los dos](extras/02-comparacion.md) | Pone el antes y el después en la misma tabla | En `contradiction`, los mensajes lentos pasan de 17,7 a 4,8 s y la conversación cuesta un 48 % menos |
 | [Memoria que se corrige](extras/03-mejoras-del-estimador.md#1-una-memoria-que-no-se-congela) | Ya no se congela, y cambia el dato viejo por el nuevo | De 5 de 31 comprobaciones correctas a todas |
 | [Control de cambios](extras/03-mejoras-del-estimador.md#3-cambios-que-se-pueden-seguir) | Si solo se pregunta algo, las horas no se mueven; si se añade algo, se ve qué ha cambiado | Coherente en los 20 mensajes de la prueba |

@@ -10,9 +10,11 @@ Medimos el programa, lo mejoramos y lo volvimos a medir con los mismos mensajes.
 - **Acepta documentos**, que antes lo rompían, y usa lo que lee. Pero lo olvida pronto.
 - **No calcula mejor las horas.** En la prueba de calidad aprueba menos casos que antes.
 
-La frase justa es esta: *aguanta mucho mejor las conversaciones largas, pero su puntería con los proyectos grandes sigue pendiente*.
+En resumen: aguanta mucho mejor las conversaciones largas, pero sigue calculando de menos en los proyectos grandes.
 
-## Cómo comparar sin hacer trampas
+Los tiempos son de las respuestas en texto normal. En la aplicación, que muestra una tabla de tareas, tarda más, y no hay medición anterior con la que compararla.
+
+## Cómo se han comparado
 
 Dos cosas solo se pueden comparar si se han medido igual. El primer test medía únicamente la respuesta principal, sin contar la llamada que toma las notas de la memoria. El segundo mide las dos. Por eso hay dos tablas:
 
@@ -38,7 +40,9 @@ Texto normal y memoria sencilla en los dos casos.
 | Datos del documento que usa al contestar | 5, 20 y 100 KB | Ninguno: fallaba | 21 de los 21 que lee | Arreglado |
 | Datos que recuerda dos mensajes después | 5, 20 y 100 KB | Ninguno: fallaba | 12 de 21 | **Pendiente** |
 
-**¿Puede ser casualidad?** El programa antiguo se midió tres veces. En las tres conversaciones, el resultado nuevo es mejor que la **mejor** de esas tres veces, tanto en tiempo como en coste. Eso hace muy difícil que sea suerte, aunque de `growing` y `pivot` solo hay una medición nueva.
+**¿Puede ser casualidad?** El programa antiguo se midió tres veces. En las tres conversaciones, el resultado nuevo es mejor que la **mejor** de esas tres veces, tanto en tiempo como en coste. Eso hace muy difícil que sea suerte, aunque con la memoria sencilla solo hay una medición nueva de cada conversación.
+
+**El programa antiguo variaba mucho de una vez a otra**, así que el tamaño de la mejora depende de con qué se compare. Los porcentajes de la tabla usan las tres veces juntas. Comparado solo con la mejor de las tres, en `contradiction` el tiempo baja un 43 %, no un 73 %, y el coste, un 30 %, no un 48 %.
 
 ## Tabla 2: todas las llamadas
 
@@ -65,7 +69,7 @@ La última fila es la mejora más importante. Antes el programa **fallaba en sil
 | La memoria se reescribía entera y no cabía | Solo se apuntan los cambios | Ninguna nota cortada |
 | Los documentos chocaban con un tope de 2.000 caracteres | Tienen su propio límite, 60.000, y un aviso | Los cinco tamaños responden |
 
-**Un matiz honesto:** una parte del ahorro viene de que las respuestas son más cortas. El modelo tarda y cobra sobre todo por lo que escribe. Como se cambiaron varias cosas a la vez, no podemos decir cuánto aporta cada una.
+**De dónde viene el ahorro:** una parte, de que las respuestas son más cortas. El modelo tarda sobre todo por lo que escribe, y se paga tanto lo que lee como lo que escribe. Como se cambiaron varias cosas a la vez, no podemos decir cuánto aporta cada una.
 
 ## Lo que no ha mejorado: la calidad
 
@@ -89,13 +93,13 @@ Entonces, ¿por qué la usamos en el segundo test? Porque es la única que manti
 
 El primer informe decía dos cosas, y ahora las hemos podido comprobar:
 
-1. **«Las conversaciones largas se arreglan sin RAG».** Confirmado: con límites mejores, el tiempo y el coste casi dejan de crecer.
-2. **«Los documentos grandes sí lo necesitan».** Confirmado con datos. Del PDF de 100 KB solo se lee una quinta parte, así que no ve lo que hay en medio ni al final. Aun así, ese mensaje cuesta 5,5 veces más que uno sin documento. Y dos mensajes después ya ha olvidado casi la mitad de lo que leyó.
+1. **«Las conversaciones largas se arreglan sin RAG».** Confirmado en parte: con límites mejores, el tiempo y el coste crecen mucho menos, aunque el coste aún no cumple nuestro criterio (el turno 20 cuesta entre 1,50 y 1,86 veces el primero).
+2. **«Los documentos grandes sí lo necesitan».** Confirmado con datos. Del PDF de 100 KB solo se lee una quinta parte, así que no ve lo que hay en medio ni al final. Aun así, ese mensaje cuesta 5,5 veces lo que uno sin documento. Y con los PDF de 5 y 20 KB, que sí lee enteros, dos mensajes después ha olvidado la mitad de los datos (9 de 18).
 
-RAG ataca los tres problemas a la vez: guarda el documento entero, busca solo el trozo que responde a la pregunta y puede volver a buscarlo en cualquier mensaje. Las [pistas escondidas](01-segundo-stress-test.md#usa-de-verdad-lo-que-lee) sirven para comprobarlo: con RAG deberían aparecer todas.
+RAG ataca los tres problemas a la vez: guarda el documento entero, busca solo el trozo que responde a la pregunta y puede volver a buscarlo en cualquier mensaje. La [prueba con datos dentro de los documentos](01-segundo-stress-test.md#usa-de-verdad-lo-que-lee) sirve para comprobarlo: con RAG deberían aparecer todos.
 
 ## Qué haríamos ahora
 
-1. Mejorar la puntería en los proyectos grandes y volver a pasar los 22 casos.
-2. Hacer más rápida la pantalla, donde los mensajes lentos llegan a 15,6 s.
+1. Mejorar las estimaciones de los proyectos grandes y volver a pasar los 22 casos.
+2. Hacer más rápida la aplicación cuando la usa una persona. Ahí la respuesta es una tabla de tareas, no texto normal, y tarda más: unos 8 segundos lo habitual y 15,6 los mensajes lentos.
 3. Probar RAG con los documentos y compararlo con estos mismos datos.

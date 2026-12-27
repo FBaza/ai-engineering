@@ -32,6 +32,8 @@ Escrito el 25/12/2026 y actualizado el 27/12/2026, antes de medir, para no ajust
 
 ## Qué cuenta como mejora
 
+> Nota añadida después de medir: la explicación de cada criterio, con el motivo y el resultado, está en [«Los 7 criterios»](extras/01-segundo-stress-test.md#los-7-criterios). La tabla de abajo es la original.
+
 | Dimensión | Criterio para la versión 2 |
 |---|---|
 | Coste | El turno 20 cuesta como mucho 1,5 veces el turno 1, en los tres escenarios |
