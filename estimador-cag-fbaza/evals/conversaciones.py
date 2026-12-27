@@ -42,7 +42,8 @@ PUNTOS = {
 SIN_FALLOS = (2, 4, 5, 8)
 MINIMO_RESTO = 0.90
 
-# Tareas que cualquier cambio de alcance puede mover sin que sea una incoherencia.
+# Tareas que cualquier cambio de alcance puede mover sin que sea una incoherencia, siempre que
+# entre todas no se muevan mas que lo pedido. El informe las lista para poder juzgarlas.
 TRANSVERSALES = (
     "prueba", "test", "qa", "calidad", "despliegue", "puesta en", "lanzamiento", "publicaci", "document", "formaci", "gestion del proyecto",
     "coordinaci", "diseno", "analisis", "arquitectura", "base de datos", "modelo de datos", "backend", "api", "infraestructura", "seguridad",
@@ -82,6 +83,29 @@ def _movidas(antes: dict, salida: dict) -> dict[str, tuple[float, float]]:
         return {c["name"]: (c["before"], c["after"]) for c in salida.get("changes", [])}
     a, d = _tareas(antes), _tareas(salida)
     return {n: (a.get(n, 0), d.get(n, 0)) for n in {*a, *d} if a.get(n, 0) != d.get(n, 0)}
+
+
+def _clasificar(mensaje: dict, movidas: dict) -> tuple[dict, dict, dict]:
+    """Reparte las tareas movidas en lo pedido, tareas generales y ajenas al mensaje."""
+    pedidas, generales, ajenas = {}, {}, {}
+    for tarea, horas in movidas.items():
+        if _es_de(tarea, mensaje["relacionadas"]):
+            pedidas[tarea] = horas
+        elif _es_de(tarea, TRANSVERSALES):
+            generales[tarea] = horas
+        elif horas[0] == 0:
+            pedidas[tarea] = horas  # nueva: es lo que se ha pedido
+        else:
+            ajenas[tarea] = horas
+    return pedidas, generales, ajenas
+
+
+def _sin_mencionar(mensaje: dict, movidas: dict) -> tuple[bool, str]:
+    pedidas, generales, ajenas = _clasificar(mensaje, movidas)
+    if ajenas:
+        return False, f"cambian sin motivo: {ajenas}"
+    pedido, general = (round(sum(abs(d - a) for a, d in grupo.values()), 1) for grupo in (pedidas, generales))
+    return general <= pedido, f"lo pedido mueve {pedido} h; las tareas generales, {general} h"
 
 
 def _ficha(esperado: dict, ficha: dict) -> tuple[bool, str]:
@@ -146,10 +170,7 @@ def comprobar(caso: dict, turnos: list[dict]) -> list[Comprobacion]:
         if efecto in _DIRECCION:
             anota(3, None not in (horas, previas) and _DIRECCION[efecto](previas, horas), f"{efecto}: {previas} -> {horas} h")
         if "relacionadas" in mensaje and antes:
-            permitidas = (*TRANSVERSALES, *mensaje["relacionadas"])
-            # Una tarea nueva es lo que se ha pedido; aqui solo cuentan las que ya estaban.
-            ajenas = {t: h for t, h in movidas.items() if h[0] and not _es_de(t, permitidas)}
-            anota(4, not ajenas, f"cambian sin motivo: {ajenas}" if ajenas else "solo lo relacionado")
+            anota(4, *_sin_mencionar(mensaje, movidas))
         if horas is not None:
             suma = round(sum(_tareas(salida).values()), 1)
             coste = round(sum(f["cost_eur"] for f in salida.get("phases") or salida.get("items") or []), 2)
@@ -173,6 +194,23 @@ def comprobar(caso: dict, turnos: list[dict]) -> list[Comprobacion]:
         ok, detalle = _vista_igual(antes, turno["salida"])
         resultado.append(Comprobacion(caso["id"], n, 8, ok, detalle))
     return resultado
+
+
+def cambios_generales(caso: dict, turnos: list[dict]) -> list[dict]:
+    """Los cambios en tareas generales, se hayan dado por buenos o no, con el motivo que dio el modelo."""
+    filas, antes = [], {}
+    for n, (mensaje, turno) in enumerate(zip(caso["mensajes"], turnos), start=1):
+        salida = turno["salida"]
+        if "relacionadas" in mensaje and antes:
+            motivos = {c["name"]: c["reason"] for c in salida.get("changes", [])}
+            for tarea, (a, d) in _clasificar(mensaje, _movidas(antes, salida))[1].items():
+                filas.append({
+                    "conversacion": caso["id"], "mensaje": n, "pedido": mensaje["texto"], "tarea": tarea, "antes": a, "ahora": d,
+                    "motivo": motivos.get(tarea, ""),
+                })
+        if salida.get("total_hours") is not None:
+            antes = salida
+    return filas
 
 
 def veredicto(comprobaciones: list[Comprobacion], completas: bool = True) -> dict:
@@ -243,8 +281,13 @@ def conversar(caso: dict, version: str) -> dict:
     return {"id": caso["id"], "nombre": caso["nombre"], "error": error, "turnos": turnos}
 
 
-def legible(conversaciones: list[dict], comprobaciones: list[Comprobacion]) -> str:
-    lineas = ["# Conversaciones de calidad", ""]
+def legible(conversaciones: list[dict], comprobaciones: list[Comprobacion], generales: list[dict]) -> str:
+    lineas = ["# Conversaciones de calidad", "", "## Cambios en tareas generales", ""]
+    lineas += ["Pruebas, diseño y similares, que se admiten si no superan lo pedido.", ""] if generales else ["Ninguno.", ""]
+    if generales:
+        lineas += ["| Conversación | Lo pedido | Tarea | Antes | Ahora | Motivo |", "|---|---|---|---|---|---|"]
+        lineas += [f"| {g['conversacion']} | {g['pedido']} | {g['tarea']} | {g['antes']:g} | {g['ahora']:g} | {g['motivo'] or '—'} |" for g in generales]
+        lineas += [""]
     for c in conversaciones:
         lineas += [f"## {c['id']}. {c['nombre']}", ""]
         for n, turno in enumerate(c["turnos"], start=1):
@@ -270,7 +313,9 @@ def medir(casos: list[dict], version: str, tope: float, hilos: int = 5) -> dict:
     completas = len(casos) == len(cargar()) and not any(c["error"] for c in conversaciones)
     return {
         "version": version, "coste_usd": round(contador.gastado, 4), "llamadas": contador.llamadas,
-        "veredicto": veredicto(comprobaciones, completas), "comprobaciones": [asdict(k) for k in comprobaciones], "conversaciones": conversaciones,
+        "veredicto": veredicto(comprobaciones, completas), "comprobaciones": [asdict(k) for k in comprobaciones],
+        "cambios_generales": [f for caso, c in zip(casos, conversaciones) for f in cambios_generales(caso, c["turnos"])],
+        "conversaciones": conversaciones,
     }
 
 
@@ -293,7 +338,7 @@ def main() -> None:
     informe = medir(casos, args.version, args.max_cost)
     ruta.write_text(json.dumps(informe, ensure_ascii=False, indent=1), encoding="utf-8")
     comprobaciones = [Comprobacion(**k) for k in informe["comprobaciones"]]
-    ruta.with_suffix(".md").write_text(legible(informe["conversaciones"], comprobaciones), encoding="utf-8")
+    ruta.with_suffix(".md").write_text(legible(informe["conversaciones"], comprobaciones, informe["cambios_generales"]), encoding="utf-8")
 
     for punto, nota in informe["veredicto"]["por_punto"].items():
         print(f"{nota:>7}  {PUNTOS[punto]}")

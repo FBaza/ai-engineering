@@ -30,6 +30,12 @@ inventar un endpoint nuevo. Se mantiene --http como alternativa (contra un
 servidor ya levantado), pero entonces MemoryDriftMetric queda deshabilitado
 (documentado, no simulado).
 
+CONVERSACION EN EL FORMATO DE LA PANTALLA (--screen, segundo stress test)
+Los dos experimentos miden texto libre, pero la pantalla pide siempre la respuesta
+estructurada. `--screen` repite el escenario `contradiction` en ese formato y anade
+las horas de cada turno y si son coherentes con las del anterior. Con v4 es donde
+actua el control de cambios. Son filas aparte (`scenario_id` acabado en `_pantalla`).
+
 422 ES UN RESULTADO VALIDO, NO UNA EXCEPCION
 D-059: EstimationRequest.description tiene max_length=2000; los 4 PDFs
 sinteticos (5-100 KB) extraen 13.458-288.148 caracteres, muy por encima.
@@ -52,11 +58,12 @@ import httpx
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.prompts.loader import DEFAULT_PROMPT_VERSION, versiones_disponibles
 from app.services import llm_wrapper
 from app.schemas.estimation import DetailLevel, OutputFormat, ProjectType
 from evals.stress.fixtures.build_pdfs import TAMANOS_OBJETIVO_KB, generar_todos
 from evals.stress.metrics import CostBudgetMetric, LatencyBudgetMetric, evaluar_hechos
-from evals.stress.scenarios import SCENARIOS, Scenario
+from evals.stress.scenarios import CONTRADICTION_SIN_CAMBIO_DE_HORAS, SCENARIOS, Scenario
 
 # Presupuestos ilustrativos (Bloque 4): no vienen de un SLA real del curso,
 # son el "contrato de diseno" de ejemplo que pide el enunciado para poder
@@ -101,6 +108,13 @@ _CSV_FIELDNAMES = [
     "memory_finish_reason",
     "memory_llm_changed",
     "memory_snapshot_json",
+    "prompt_version",
+    "estimate_total_hours",
+    "estimate_total_cost_eur",
+    "estimate_weeks",
+    "estimate_changes_json",
+    "consistency_passed",
+    "consistency_details",
 ]
 
 # Llamadas al LLM del turno en curso. `turn_observed` solo mide la llamada
@@ -124,8 +138,8 @@ def _instalar_espia(tope_usd: float) -> None:
             raise TopeDeGastoAlcanzado(f"gastado ${gastado:.3f} de un tope de ${tope_usd:.2f}")
         resultado = original(mensajes, max_tokens, proveedor_preferido, response_format)
         gastado += resultado["cost_usd"] or 0
-        # El stress test usa texto libre: la unica llamada con response_format es la de memoria.
-        _llamadas_del_turno.append({**resultado, "es_memoria": response_format is not None})
+        # La de memoria es la unica que va sin mensaje de sistema.
+        _llamadas_del_turno.append({**resultado, "es_memoria": mensajes[0]["role"] != "system"})
         return resultado
 
     llm_wrapper.generar_respuesta_chat = espia
@@ -151,8 +165,13 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--memory", default="heuristica", help="Memorias que alimentan el prompt, separadas por comas: heuristica,llm_extractor")
     parser.add_argument("--max-cost", type=float, default=0.50, help="Tope de gasto en USD (solo in-process): al alcanzarlo se para, conservando las filas")
-    parser.add_argument("--output", default="evals/stress/results.csv")
-    return parser.parse_args()
+    parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION, choices=versiones_disponibles())
+    parser.add_argument("--screen", type=int, default=0, help="Repeticiones de `contradiction` en el formato de la pantalla")
+    parser.add_argument("--output", required=True, help="CSV nuevo: no se sobrescribe una medicion anterior")
+    args = parser.parse_args()
+    if Path(args.output).exists():
+        parser.error(f"{args.output} ya existe: es una medicion anterior")
+    return args
 
 
 class _FilasEnDisco(list):
@@ -209,6 +228,8 @@ async def _un_turno(
     project_type: ProjectType,
     files: dict | None = None,
     memoria: str = "heuristica",
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
+    pantalla: bool = False,
 ) -> dict[str, Any]:
     _llamadas_del_turno.clear()
     data = {
@@ -218,8 +239,12 @@ async def _un_turno(
         "detail_level": DetailLevel.SUMMARY.value,
         "output_format": OutputFormat.NARRATIVE.value,
     }
+    if pantalla:  # los valores por defecto de streamlit_app.py
+        data |= {"detail_level": DetailLevel.MEDIUM.value, "output_format": OutputFormat.PHASES_TABLE.value, "validar_formato": "true"}
     try:
-        respuesta = await cliente.post(f"/api/v1/sessions/{session_id}/estimate", data=data, files=files or {})
+        respuesta = await cliente.post(
+            f"/api/v1/sessions/{session_id}/estimate", params={"prompt_version": prompt_version}, data=data, files=files or {}
+        )
     except httpx.HTTPError as exc:
         return {"status_code": None, "error": str(exc), "body": {}}
     except Exception as exc:
@@ -271,19 +296,51 @@ def _rellenar_desde_observation(fila: dict, observation: dict) -> None:
     fila["cost_budget_passed"] = CostBudgetMetric(_COST_BUDGET_USD).evaluate(observation).passed
 
 
-async def _ejecutar_experimento_turnos(cliente: AsyncClient, escenarios: list[Scenario], repeats: int, in_process: bool, filas: list[dict], memoria: str) -> None:
+def _rellenar_estimacion(fila: dict, salida: dict, horas_antes: float | None, sin_cambio: bool) -> None:
+    """Las horas del turno y si son coherentes con las del anterior y con sus tareas."""
+    horas = salida.get("total_hours")
+    problemas = []
+    if horas is None:
+        problemas.append("sin estimacion")
+    else:
+        if round(sum(f["hours"] for f in salida["phases"]), 1) != horas:
+            problemas.append("las tareas no suman el total")
+        if horas_antes is not None and sin_cambio and horas != horas_antes:
+            problemas.append(f"el mensaje no cambia el alcance y las horas pasan de {horas_antes:g} a {horas:g}")
+        if horas_antes is not None and not sin_cambio and horas < horas_antes:
+            problemas.append(f"se anade alcance y las horas bajan de {horas_antes:g} a {horas:g}")
+    fila.update(
+        estimate_total_hours=horas,
+        estimate_total_cost_eur=salida.get("total_cost_eur"),
+        estimate_weeks=json.dumps(salida.get("duration_weeks_range")),
+        estimate_changes_json=json.dumps(salida.get("changes", []), ensure_ascii=False),
+        consistency_passed=not problemas,
+        consistency_details="; ".join(problemas),
+    )
+
+
+async def _ejecutar_experimento_turnos(
+    cliente: AsyncClient, escenarios: list[Scenario], repeats: int, in_process: bool, filas: list[dict], memoria: str,
+    prompt_version: str = DEFAULT_PROMPT_VERSION, pantalla: bool = False,
+) -> None:
     for escenario in escenarios:
         for repeat_index in range(1, repeats + 1):
             memoria_llm_anterior: dict | None = None
+            horas_antes: float | None = None
             session_id = await _crear_sesion(cliente)
             print(f"[turnos] memoria={memoria} escenario={escenario.id} repeat={repeat_index}/{repeats} session={session_id}", flush=True)
             for turno in escenario.turns:
-                resultado = await _un_turno(cliente, session_id, turno.transcript, escenario.project_type, memoria=memoria)
-                fila = _fila_base(escenario.id, repeat_index, 0, turno.turn_index, resultado)
+                resultado = await _un_turno(cliente, session_id, turno.transcript, escenario.project_type, memoria=memoria, prompt_version=prompt_version, pantalla=pantalla)
+                fila = _fila_base(f"{escenario.id}_pantalla" if pantalla else escenario.id, repeat_index, 0, turno.turn_index, resultado)
                 fila["metadata_source"] = memoria
+                fila["prompt_version"] = prompt_version
                 if resultado["status_code"] == 200:
                     observation = resultado["body"].get("observation") or {}
                     _rellenar_desde_observation(fila, observation)
+                    if pantalla:
+                        salida = resultado["body"].get("structured_output") or {}
+                        _rellenar_estimacion(fila, salida, horas_antes, turno.turn_index in CONTRADICTION_SIN_CAMBIO_DE_HORAS)
+                        horas_antes = salida.get("total_hours", horas_antes)
                     if in_process:
                         _rellenar_desde_llamadas(fila)
                         snapshot = _snapshot_memoria(session_id)
@@ -296,7 +353,7 @@ async def _ejecutar_experimento_turnos(cliente: AsyncClient, escenarios: list[Sc
                 print(f"    turno {turno.turn_index}/20 -> status={resultado['status_code']}", flush=True)
 
 
-async def _ejecutar_experimento_adjuntos(cliente: AsyncClient, tamanos_kb: list[int], repeats: int, filas: list[dict]) -> None:
+async def _ejecutar_experimento_adjuntos(cliente: AsyncClient, tamanos_kb: list[int], repeats: int, filas: list[dict], prompt_version: str = DEFAULT_PROMPT_VERSION) -> None:
     rutas_por_tamano: dict[int, Path] = {}
     if any(t > 0 for t in tamanos_kb):
         rutas_generadas = generar_todos()
@@ -309,8 +366,9 @@ async def _ejecutar_experimento_adjuntos(cliente: AsyncClient, tamanos_kb: list[
             if tamano_kb > 0:
                 ruta = rutas_por_tamano[tamano_kb]
                 files = {"attachments": (ruta.name, ruta.read_bytes(), "application/pdf")}
-            resultado = await _un_turno(cliente, session_id, _TRANSCRIPT_ADJUNTOS, ProjectType.WEB_SAAS, files=files)
+            resultado = await _un_turno(cliente, session_id, _TRANSCRIPT_ADJUNTOS, ProjectType.WEB_SAAS, files=files, prompt_version=prompt_version)
             fila = _fila_base(_ESCENARIO_ADJUNTOS_ID, repeat_index, tamano_kb, 1, resultado)
+            fila["prompt_version"] = prompt_version
             if resultado["status_code"] == 200:
                 _rellenar_desde_observation(fila, resultado["body"].get("observation") or {})
             filas.append(fila)
@@ -331,9 +389,14 @@ async def main() -> None:
     async with await _cliente(args.http) as cliente:
         for memoria in args.memory.split(","):
             await _ejecutar_experimento_turnos(
-                cliente, escenarios, args.repeats, in_process=args.http is None, filas=filas, memoria=memoria
+                cliente, escenarios, args.repeats, in_process=args.http is None, filas=filas, memoria=memoria, prompt_version=args.prompt_version
             )
-        await _ejecutar_experimento_adjuntos(cliente, tamanos_kb, args.repeats, filas=filas)
+        await _ejecutar_experimento_adjuntos(cliente, tamanos_kb, args.repeats, filas=filas, prompt_version=args.prompt_version)
+        # La pantalla usa la memoria del LLM.
+        await _ejecutar_experimento_turnos(
+            cliente, [e for e in SCENARIOS if e.id == "contradiction"], args.screen, in_process=args.http is None, filas=filas,
+            memoria="llm_extractor", prompt_version=args.prompt_version, pantalla=True,
+        )
     duracion_s = time.monotonic() - inicio
 
     print(f"\n{len(filas)} filas escritas en {ruta_salida} ({duracion_s:.0f}s totales)")

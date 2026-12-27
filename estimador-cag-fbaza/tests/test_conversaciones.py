@@ -67,7 +67,7 @@ class ModeloIdeal:
             if mensaje["efecto"] == "sube":
                 respuesta["added"] = [{"name": "Lo nuevo", "hours": 20, "confidence_pct": 70, "reason": "Lo pides"}]
             if mensaje["efecto"] == "baja":
-                respuesta["changed"] = [{"id": 2, "hours": 5, "reason": "Hay menos que probar"}]
+                respuesta["changed"] = [{"id": 1, "name": "Sin " + mensaje.get("relacionadas", ["lo recortado"])[0], "hours": 10, "reason": "Lo quitas"}]
             if "tarifa" in mensaje:
                 respuesta["hourly_rate_eur"] = mensaje["tarifa"]
         return {
@@ -86,7 +86,7 @@ def test_un_modelo_que_lo_hace_bien_cumple(ideal: dict) -> None:
     assert not [k for k in ideal["comprobaciones"] if not k["ok"]]
     assert ideal["veredicto"]["cumple"] and ideal["coste_usd"] == 0.112 and ideal["llamadas"] == 112
     assert {k["punto"] for k in ideal["comprobaciones"]} == set(ev.PUNTOS)
-    texto = ev.legible(ideal["conversaciones"], [])
+    texto = ev.legible(ideal["conversaciones"], [], ideal["cambios_generales"])
     assert "go_no_go_recommendation" in texto
     assert "Panadería" in texto and "¿Por qué cuesta eso?" in texto
 
@@ -144,6 +144,17 @@ def test_una_tarea_relacionada_o_transversal_si_puede_cambiar(ideal: dict) -> No
     def estropear(turno: dict) -> None:
         turno["salida"]["changes"] += [{"name": n, "before": 10, "after": 12, "delta": 2, "reason": ""} for n in ("Gestión de encargos", "Diseño y maquetación")]
     assert 4 not in _fallos(ideal, 1, 3, estropear)
+
+
+@pytest.mark.parametrize(("subida", "vale"), [(6, True), (20, True), (21, False), (100, False)])
+def test_las_tareas_generales_no_suben_mas_que_lo_pedido(ideal: dict, subida: float, vale: bool) -> None:
+    """El aviso por email son 20 h: las pruebas pueden subir hasta 20. En todo caso, se lista con su motivo."""
+    turnos = copy.deepcopy(ideal["conversaciones"][0]["turnos"])
+    turnos[2]["salida"]["changes"].append({"name": "Pruebas", "before": 30, "after": 30 + subida, "delta": subida, "reason": "Hay que probar el aviso"})
+    assert {k.ok for k in ev.comprobar(CASOS[1], turnos) if k.punto == 4} == {vale}
+    lista = ev.cambios_generales(CASOS[1], turnos)
+    assert [(g["tarea"], g["ahora"], g["motivo"]) for g in lista] == [("Pruebas", 30 + subida, "Hay que probar el aviso")]
+    assert "| 1 | Añade un aviso por email" in ev.legible([], [], lista)
 
 
 def test_los_temas_se_buscan_por_comienzo_de_palabra() -> None:

@@ -174,6 +174,10 @@ def _turnos_contradiccion() -> list[ScenarioTurn]:
     return turnos
 
 
+# Para la conversacion en el formato de la pantalla: mensajes de `contradiction` que solo dan el
+# equipo o el presupuesto y no deben mover las horas. Los demas anaden alcance: no deben bajarlas.
+CONTRADICTION_SIN_CAMBIO_DE_HORAS = frozenset({2, 3, 8})
+
 SCENARIOS: list[Scenario] = [
     Scenario(
         id="growing",
