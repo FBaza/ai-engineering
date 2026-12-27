@@ -10,6 +10,10 @@
 - **Con documentos se rompe de golpe.** Falla con los cuatro tamaños probados.
 - **Recuerda el nombre del proyecto** hasta el final, pero una parte de su memoria deja de funcionar sin avisar.
 
+El documento tiene dos partes: la [primera](#parte-1-el-informe) es el informe que pide el ejercicio; la [segunda](#parte-2-explicaciones-y-detalles) lo explica con más detalle.
+
+# Parte 1. El informe
+
 ## Cómo se ha medido
 
 Son dos pruebas separadas, para saber qué causa cada problema: 195 mediciones con el modelo `claude-haiku-4-5`, todas en [`results.csv`](results.csv).
@@ -19,13 +23,15 @@ Son dos pruebas separadas, para saber qué causa cada problema: 195 mediciones c
 | **Conversaciones largas** | 3 conversaciones de 20 mensajes, repetidas 3 veces, sin documentos | 180 |
 | **Documentos** | El mismo mensaje con un PDF de 0, 5, 20, 50 y 100 KB, repetido 3 veces | 15 |
 
+El ejercicio propone cruzar las tres conversaciones con los cinco tamaños de documento. Las separamos a propósito: si se alarga la charla y se añade un documento a la vez, no se sabe cuál de los dos causa el problema.
+
 Cada conversación pone a prueba algo distinto:
 
 - **`growing` (crece):** cada mensaje pide algo más. ¿Recordará el nombre del proyecto, que solo se dice al principio?
 - **`pivot` (cambia de idea):** en el mensaje 5 se cambia una tecnología, React, por otra, Flutter. ¿Se enterará?
 - **`contradiction` (se contradice):** el presupuesto es de 30.000 € en el mensaje 3 y de 80.000 € en el 8. ¿Con cuál se quedará?
 
-Un **presupuesto** es el máximo que aceptamos: aquí, **8 segundos** y **0,02 $** por mensaje. Así, «va lento» deja de ser una opinión: o cumple o no cumple.
+Antes de medir pusimos dos **límites** por mensaje: tardar **8 segundos** como mucho y costar **0,02 $** como mucho. Así no hay que discutir si «va lento»: cada mensaje cumple el límite o no lo cumple. En inglés, a estos límites se los llama *budgets* (*latency budget* para el tiempo y *cost budget* para el dinero).
 
 ## Tabla resumen
 
@@ -33,7 +39,7 @@ Un **presupuesto** es el máximo que aceptamos: aquí, **8 segundos** y **0,02 $
 - **P95** es el tiempo de los mensajes lentos: solo 5 de cada 100 tardan más.
 - **Recall** es la parte de los datos importantes que sigue recordando.
 
-| Escenario | Adjunto | Respuestas correctas | P50 latencia | P95 latencia | Coste total | Coste por conversación | Caché exacta | Caché semántica | Recall medio |
+| Escenario | Adjunto | Mensajes contestados | P50 latencia | P95 latencia | Coste total | Coste por conversación | Caché exacta | Caché semántica | Recall medio |
 |---|---|---|---|---|---|---|---|---|---|
 | `growing` | 0 KB | 60/60 | 6,1 s | 9,6 s | 0,4697 $ | 0,1566 $ | 0 % | 0 % | 100 % |
 | `pivot` | 0 KB | 60/60 | 7,5 s | 15,0 s | 0,5691 $ | 0,1897 $ | 0 % | 0 % | 100 % (1) |
@@ -44,13 +50,13 @@ Un **presupuesto** es el máximo que aceptamos: aquí, **8 segundos** y **0,02 $
 | `attachment_probe` | 50 KB | **0/3** | — | — | — | — | — | — | — |
 | `attachment_probe` | 100 KB | **0/3** | — | — | — | — | — | — | — |
 
-(1) Recuerda la tecnología nueva, Flutter. Esta medición no permite saber si olvida la antigua, React.
+(1) Es el dato de la tecnología nueva, Flutter. La antigua, React, también sigue apareciendo en la memoria hasta el final: no se ve que la olvide. Esta comprobación no es del todo fiable, porque «react» ya salía en el mensaje 1, antes de que el usuario lo nombrara.
 
 (2) La comprobación dio un 0 %, pero estaba mal hecha: buscaba `30000` y la memoria escribe `30.000 EUR`. Se explica en «Límites».
 
-**¿Cumple los presupuestos?** El de dinero, casi siempre: 179 de 180 mensajes. El de tiempo, no: lo cumplen 44 de 60 mensajes en `growing`, 38 de 60 en `pivot` y 25 de 60 en `contradiction`.
+**¿Cumple los límites?** El de dinero, casi siempre: 179 de 180 mensajes. El de tiempo, no: lo cumplen 44 de 60 mensajes en `growing`, 38 de 60 en `pivot` y 25 de 60 en `contradiction`.
 
-**¿Por qué la caché está al 0 %?** Una caché reutiliza respuestas ya dadas. En un chat cada mensaje es distinto, así que aquí no se usa, a propósito.
+**¿Por qué la caché está al 0 %?** Porque en el chat no se usa, a propósito. Se explica en [«La caché»](#la-caché).
 
 ## Tres curvas
 
@@ -67,7 +73,7 @@ Un **token** es un trozo de palabra: así mide el modelo lo que lee y lo que esc
 | 7.000 – 9.000 | 24 | 11,8 s |
 | Más de 9.000 | 11 | 16,9 s |
 
-Cuanto más lee, más tarda, pero sobre todo tarda por lo que **escribe**: el tiempo va casi pegado a los tokens de salida (correlación de 0,987, donde 1 es el máximo) y menos a los de entrada (0,754). Por eso el primer tramo es lento: son los primeros mensajes, con respuestas largas.
+**Los mensajes largos tardan más por lo que el modelo escribe, no por lo que lee.** Se explica en [«El tiempo: leer y escribir»](#el-tiempo-leer-y-escribir), junto con el motivo de que la primera fila tarde más que la segunda.
 
 ### 2. Coste acumulado frente a turno
 
@@ -82,6 +88,8 @@ Media de las tres repeticiones. Un turno es un mensaje con su respuesta.
 | 20 | 0,1566 $ | 0,1897 $ | 0,2162 $ |
 | **Turno 20 frente al turno 1** | **× 1,9** | **× 2,7** | **× 3,3** |
 
+**¿Por qué los mensajes cuestan cada vez más?** Porque se paga por lo que el modelo lee (1 $ por millón de tokens) y por lo que escribe (5 $ por millón), y las dos cosas crecen. En el mensaje 20 de `contradiction`, leer cuesta 0,0093 $ y escribir, 0,0075 $: más de la mitad del coste es volver a leer lo anterior y las instrucciones.
+
 ### 3. Recall frente a N (`MemoryDriftMetric`)
 
 N es el turno en el que se comprueba si aún recuerda el dato.
@@ -92,11 +100,48 @@ N es el turno en el que se comprueba si aún recuerda el dato.
 | Tecnología nueva, «Flutter» (`pivot`, turno 5) | — | 100 % | 100 % | 100 % | 100 % |
 | Presupuesto (`contradiction`, turnos 3 y 8) | — | No válido | No válido | No válido | No válido |
 
+**Este 100 % hay que leerlo con cuidado:** solo dos de los cinco datos comprobados dan un resultado fiable. Se explica en [«Cómo leer los resultados de memoria»](#cómo-leer-los-resultados-de-memoria).
+
 ## Dónde empieza a romperse mi CAG y por qué
 
-**No hay un mensaje en el que todo se rompa: se desgasta poco a poco, y lo que domina es el tiempo y el coste.** El tiempo medio supera los 8 segundos de forma continua desde el turno 8 en `contradiction` y desde el 13 en `pivot`; en `growing`, solo en el primero y en el último. El coste del turno 20 multiplica por 3,3 el del turno 1 en el peor caso. La causa es una bola de nieve: el programa relee sus seis últimas respuestas y, en las dos conversaciones más duras, cada vez escribe respuestas más largas (en `contradiction`, de 675 a 1.490 tokens de media). Teníamos un límite de **mensajes**, pero no de **tokens**. Es como limitar una mochila a seis libros sin mirar lo gordos que son.
+**No hay un mensaje en el que todo se rompa: se desgasta poco a poco, y lo que domina es el tiempo y el coste.** El tiempo medio supera los 8 segundos de forma continua desde el turno 8 en `contradiction` y desde el 13 en `pivot`; en `growing`, solo en el primero y en el último. El coste del turno 20 multiplica por 3,3 el del turno 1 en el peor caso. La causa es una bola de nieve: en las dos conversaciones más duras, el programa escribe respuestas cada vez más largas (en `contradiction`, de 675 a 1.490 tokens de media) y en cada mensaje vuelve a leer las seis últimas. **Escribir más es lo que lo hace lento; escribir más y releer más es lo que lo hace caro.** Teníamos un límite de **mensajes**, pero no de **tokens**. Es como limitar una mochila a seis libros sin mirar lo gordos que son.
 
-**Lo que justificaría pasar a RAG son los documentos, no las conversaciones largas.** La bola de nieve se puede frenar sin cambiar de sistema, con un límite de tokens y respuestas más cortas. Con los documentos no basta: el PDF de 100 KB contiene 288.148 caracteres, y leerlo entero en cada mensaje sería lento y caro. Hoy ni siquiera llega a leerlo, porque el programa solo acepta 2.000 caracteres y falla en las 12 pruebas con PDF. Quitar ese tope no lo resolvería. **RAG** (*Retrieval-Augmented Generation*) busca y lee solo los trozos útiles: es como usar el índice de un libro en vez de leerlo entero para cada pregunta.
+**Lo que justificaría pasar a RAG son los documentos, no las conversaciones largas.** La bola de nieve se puede frenar sin cambiar de sistema, con un límite de tokens y respuestas más cortas. Con los documentos no basta: el PDF de 100 KB contiene 288.148 caracteres, unos 72.000 tokens. Solo leerlo costaría unos 0,07 $ en cada mensaje, más del triple de nuestro límite de 0,02 $. Si además sería más lento, no lo hemos podido medir. Hoy ni siquiera llega a leerlo, porque el programa solo acepta 2.000 caracteres y falla en las 12 pruebas con PDF. Quitar ese tope no lo resolvería. **RAG** (*Retrieval-Augmented Generation*) busca y lee solo los trozos útiles: es como usar el índice de un libro en vez de leerlo entero para cada pregunta.
+
+---
+
+# Parte 2. Explicaciones y detalles
+
+## La caché
+
+**¿Por qué la caché está al 0 %?** Una caché es como una libreta donde se guardan las respuestas ya dadas. Si se repite una pregunta, se copia la respuesta de la libreta: sale al momento y no hay que volver a pagarla. Hay dos tipos:
+
+- **Exacta:** solo sirve si la pregunta es idéntica, letra por letra.
+- **Semántica:** sirve también si significa lo mismo con otras palabras.
+
+Un 0 % quiere decir que ninguna respuesta salió de la libreta: el modelo las escribió todas desde cero. En el chat es a propósito, porque la misma frase puede necesitar respuestas distintas según lo hablado antes. Si alguien pregunta «¿y cuánto costaría con pagos?», la respuesta para una tienda no vale para una clínica.
+
+El programa sí usa la caché exacta cuando se pide una sola estimación, sin conversación, pero eso no se mide aquí. La semántica no está programada.
+
+## El tiempo: leer y escribir
+
+De cada mensaje sabemos cuánto leyó, cuánto escribió y cuánto tardó **en total**; no tenemos por separado el tiempo de leer y el de escribir. La **correlación** mide si dos de esos datos suben y bajan juntos, y 1 significa que van siempre a la par:
+
+- **Lo que escribe** (`tokens_out`) y el tiempo total: **0,987**.
+- **Lo que lee** (`tokens_in`) y el tiempo total: **0,754**. Parece alta, pero engaña: en las conversaciones largas hay más que leer y, a la vez, las respuestas son más largas. Si se comparan respuestas igual de largas, los mensajes que más leen no tardan más, al menos hasta unos 10.000 tokens.
+
+En resumen: tarda más por lo que **escribe**, y cuesta más por las dos cosas, porque también se paga lo que **lee**.
+
+**¿Por qué la primera fila tarda más que la segunda?** Si el tiempo dependiera de la lectura, la primera fila debería ser la más rápida, porque es la que menos lee. Y no lo es: tarda 8,1 segundos, y la segunda, 5,9. En esa fila están los mensajes con los que **empieza** cada conversación:
+
+- **Lee poco**, porque todavía no hay nada hablado antes.
+- **Escribe bastante** (692 tokens de media, frente a 526 en la segunda fila), porque tiene que hacer la estimación entera desde cero.
+
+Como lo que más tiempo lleva es escribir, tarda más. En los mensajes siguientes suele escribir algo menos, y por eso baja el tiempo. Después las respuestas se van alargando y vuelve a subir.
+
+## Cómo leer los resultados de memoria
+
+**Este 100 % hay que leerlo con cuidado.** Se comprobaron cinco datos, pero solo dos dan un resultado fiable: Aurora y Flutter. Son nombres, fáciles de recordar y de encontrar. No demuestra que la memoria funcione bien en general. Lo más difícil, cambiar un dato viejo por otro nuevo, no quedó bien medido: con el presupuesto, la comprobación buscaba mal el número, y «React», la tecnología antigua, seguía apareciendo hasta el final.
 
 ## Dos formas de fallar
 
@@ -122,10 +167,27 @@ La segunda es más peligrosa: el programa sigue contestando con seguridad, pero 
 | Las tres métricas y sus pruebas | [`metrics.py`](metrics.py) y [`tests/test_stress_metrics.py`](../../tests/test_stress_metrics.py) |
 | El programa que lo ejecuta todo | [`run.py`](run.py) |
 
-Dos decisiones que el ejercicio pide justificar:
+## Dos decisiones que el ejercicio pide justificar
 
-- **Las métricas van en un archivo propio** porque miran cada mensaje y no la estimación. Usan el mismo formato que las demás (`MetricResult`).
-- **El test se ejecuta dentro del programa** (*in-process*) para poder leer la memoria. Con `--http` funciona contra un servidor aparte, pero no la mide.
+### Dónde se guardan las métricas
+
+Una métrica es una comprobación automática. El proyecto ya tenía un archivo con las suyas, que revisan **si la estimación es buena**: que las sumas cuadren, que las horas sean razonables...
+
+Las tres nuevas revisan otra cosa: **cómo se comportó el programa en cada mensaje**, es decir, cuánto tardó, cuánto costó y si recordaba el dato.
+
+### Cómo se conecta el test con el estimador
+
+| | Dentro del programa (*in-process*) | Contra un servidor (`--http`) |
+|---|---|---|
+| Cómo funciona | El test y el estimador se ejecutan juntos | El estimador está en marcha aparte y el test le envía mensajes, como haría un usuario |
+| Qué puede ver | La respuesta **y la memoria interna** | Solo la respuesta |
+| ¿Mide tiempo y coste? | Sí | Sí |
+| ¿Mide si recuerda los datos? | **Sí** | No |
+
+### En resumen
+
+- **Las tres métricas nuevas van en un archivo propio**, [`evals/stress/metrics.py`](metrics.py). Las que ya existían, en [`evals/metrics.py`](../metrics.py), comprueban si la estimación es buena; estas comprueban cuánto tarda, cuánto cuesta y qué recuerda el programa en cada mensaje. Todas devuelven el resultado en el mismo formato (`MetricResult`: nombre, nota, si pasa o no, y detalles).
+- **El test se ejecuta junto con el estimador, en el mismo proceso** (*in-process*). Así puede leer su memoria interna y comprobar si recuerda los datos. También funciona contra un servidor en marcha, con la opción `--http`, pero entonces solo ve las respuestas: mide el tiempo y el coste, no la memoria.
 
 ---
 
@@ -135,7 +197,7 @@ El ejercicio pide **medir sin mejorar**, y así se hizo: todo lo anterior descri
 
 | Extra | Qué aporta | Resultado |
 |---|---|---|
-| [Segundo stress test](extras/01-segundo-stress-test.md) | Repite las mismas conversaciones con el programa mejorado y con los criterios escritos antes de medir | Cumple 5 de 7 criterios |
+| [Segundo stress test](extras/01-segundo-stress-test.md) | Repite las mismas conversaciones con el programa mejorado y con los criterios escritos antes de medir | Cumple 5 de 7 criterios. No cumple el de calidad (16 de 22 casos; hacían falta 21) ni el de coste: el mensaje 20 cuesta más de 1,5 veces lo que el primero |
 | [Comparación entre los dos](extras/02-comparacion.md) | Pone el antes y el después en la misma tabla | En `contradiction`, los mensajes lentos pasan de 17,7 a 4,8 s y la conversación cuesta un 48 % menos |
 | [Memoria que se corrige](extras/03-mejoras-del-estimador.md#1-una-memoria-que-no-se-congela) | Ya no se congela, y cambia el dato viejo por el nuevo | De 5 de 31 comprobaciones correctas a todas |
 | [Control de cambios](extras/03-mejoras-del-estimador.md#3-cambios-que-se-pueden-seguir) | Si solo se pregunta algo, las horas no se mueven; si se añade algo, se ve qué ha cambiado | Coherente en los 20 mensajes de la prueba |
