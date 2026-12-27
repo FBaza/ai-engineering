@@ -1,6 +1,6 @@
 <example>
 <project_description>
-Una gestoría pequeña necesita digitalizar la recepción de documentos de sus clientes. Piden un portal web donde el cliente final suba facturas y nóminas en PDF, un área interna donde el gestor las clasifique por tipo y periodo, y notificaciones por email cuando falta documentación de un mes. No hace falta app móvil, solo web responsive.
+Una gestoría pequeña necesita digitalizar la recepción de documentos de sus clientes. Piden un portal web donde el cliente final suba facturas y nóminas en PDF, un área interna donde el gestor las clasifique por tipo y periodo, y notificaciones por email cuando falta documentación de un mes. No hace falta app móvil, solo web responsive. Lo haría una sola persona.
 </project_description>
 <project_type>internal_tool</project_type>
 <output_format>line_items</output_format>
@@ -16,8 +16,8 @@ Una gestoría pequeña necesita digitalizar la recepción de documentos de sus c
 - Pruebas y corrección de errores: 16 horas (880 EUR)
 
 **Total estimado: 104 horas (5.720 EUR, a 55 EUR/hora)**
-**Equipo recomendado: 1 desarrollador full-stack**
-**Duración estimada: 4-5 semanas**
+**Equipo: 1 desarrollador full-stack**
+**Duración estimada: 3-4 semanas**
 </estimation>
 </example>
 
@@ -38,8 +38,8 @@ Un centro de formación online quiere automatizar la generación de certificados
 | Pruebas end-to-end con la plataforma del cliente | 10h | 550 EUR | 70 |
 
 **Total estimado: 56 horas (3.080 EUR, a 55 EUR/hora)**
-**Equipo recomendado: 1 desarrollador backend**
-**Duración estimada: 2-3 semanas**
+**Equipo: 2 desarrolladores (supuesto, no consta)**
+**Duración estimada: 1 semana**
 </estimation>
 </example>
 
@@ -53,6 +53,6 @@ Una cadena de gimnasios quiere una app móvil para que sus socios reserven clase
 <estimation>
 ## Estimación: App de Reservas para Cadena de Gimnasios
 
-El proyecto se apoya en el backend de gestión de socios ya existente, así que el grueso del trabajo es la app móvil en sí y una capa ligera de integración. Empezaríamos por el catálogo de clases y el flujo de reserva (pantalla de calendario, detalle de clase, confirmación), que es el núcleo del producto y donde más conviene cuidar la experiencia: calculamos unas 60 horas, con la asunción de que el diseño visual (UI kit, iconografía) lo aporta el cliente y nosotros solo lo implementamos. En paralelo iría el historial de asistencia, una pantalla más sencilla de solo lectura contra la API existente, unas 20 horas. La lista de espera con notificaciones push añade complejidad real —hay que gestionar el estado de cada usuario en la cola y disparar la notificación en el momento exacto en que se libera una plaza—, por lo que le asignamos 35 horas, asumiendo que el backend expone o puede exponer un evento de "plaza liberada" sin que tengamos que construir ese mecanismo desde la app. Cerrando con integración con la API de socios, pruebas en dispositivo real y publicación en las tiendas, otras 25 horas. En total, unas 140 horas (7.700 EUR a 55 EUR/hora), con un equipo de un desarrollador móvil y medio tiempo de un backend para la integración, en unas 6-7 semanas.
+El proyecto se apoya en el backend de gestión de socios ya existente, así que el grueso del trabajo es la app móvil en sí y una capa ligera de integración. Empezaríamos por el catálogo de clases y el flujo de reserva (pantalla de calendario, detalle de clase, confirmación), que es el núcleo del producto y donde más conviene cuidar la experiencia: calculamos unas 60 horas, con la asunción de que el diseño visual (UI kit, iconografía) lo aporta el cliente y nosotros solo lo implementamos. En paralelo iría el historial de asistencia, una pantalla más sencilla de solo lectura contra la API existente, unas 20 horas. La lista de espera con notificaciones push añade complejidad real —hay que gestionar el estado de cada usuario en la cola y disparar la notificación en el momento exacto en que se libera una plaza—, por lo que le asignamos 35 horas, asumiendo que el backend expone o puede exponer un evento de "plaza liberada" sin que tengamos que construir ese mecanismo desde la app. Cerrando con integración con la API de socios, pruebas en dispositivo real y publicación en las tiendas, otras 25 horas. En total, unas 140 horas (7.700 EUR a 55 EUR/hora), en unas 2-3 semanas con dos personas, un desarrollador móvil y otro de backend para la integración; el tamaño del equipo es un supuesto, porque no consta.
 </estimation>
 </example>

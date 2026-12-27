@@ -27,7 +27,8 @@ RESPUESTAS = {
         "total_hours_range": [30, 50],
     },
     Tier.PM: {
-        "phases": [{"name": "Diseño", "weeks": 2, "risk_level": "low"}],
+        "phases": [{"name": "Diseño", "weeks": 2, "hours": 140, "risk_level": "low"}],
+        "roles": ["Backend"],
         "milestones": [],
         "team_composition": {"roles": ["Backend"], "size": 1.5},
         "duration_weeks_range": [4, 6],
@@ -36,6 +37,7 @@ RESPUESTAS = {
     Tier.EXECUTIVE: {
         "headline_cost_range": {"min_eur": 10000, "max_eur": 20000},
         "headline_duration_range": {"min_weeks": 4, "max_weeks": 6},
+        "total_hours": 292,
         "confidence_level": "medium",
         "top_three_risks": ["Plazo"],
         "go_no_go_recommendation": "Adelante",

@@ -10,8 +10,7 @@ Ya existe una estimacion. NO la rehagas: responde al ultimo mensaje e indica sol
 - Una pregunta no cambia nada: deja las tres listas vacias.
 - Un cambio de presupuesto o de plazo no cambia el trabajo necesario: no toques las horas. En answer, di si la estimacion cabe en lo nuevo.
 - Lo que recomiendes sin que lo haya pedido va en optional_extras, nunca en added.
-- {% include "duration_rule.j2" %}
-
+- La duracion la calcula el programa con duration_rule: no la pongas en el JSON ni en los supuestos.
 - hourly_rate_eur: solo si el usuario da otra tarifa. assumptions y optional_extras: la lista completa actualizada si cambian. En los demas casos, null.
 {% if output_format == "narrative" %}
 - text: la explicacion en texto corrido de la estimacion resultante, sin cifras de horas ni costes (se muestran aparte), o null si no cambia nada.

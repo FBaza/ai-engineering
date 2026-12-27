@@ -111,7 +111,9 @@ puede probar en la pantalla con el **Modo técnico**.
 
 **Duración (v4)**: la calcula el código, no el modelo. Semanas = horas ÷ (personas × 35 horas útiles),
 redondeadas hacia arriba, con un margen de hasta el 10 %. Las personas salen de la ficha; si no constan,
-se usan 2 y se indica como supuesto. No se aplica al texto libre ni a las vistas por perfil.
+se usan 2 y se indica como supuesto. En las vistas de gestión y de dirección, el modelo da horas y el
+código pone las semanas. En texto libre el modelo recibe la regla, pero el código no corrige lo que
+escribe: `evals/duracion.py` comprueba si la cumple.
 
 ## Requisitos
 

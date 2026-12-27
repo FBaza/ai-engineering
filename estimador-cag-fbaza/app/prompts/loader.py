@@ -16,6 +16,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from app.estimaciones import REGLA_DURACION
 from app.logging_config import get_logger
 from app.schemas.estimation import EstimationRequest
 from app.sessions import ProjectMetadata
@@ -51,12 +52,14 @@ def _entorno(caso: str, version: str) -> Environment:
     if caso == "tier":  # comparte examples.j2 y user.j2 con la estimacion de su misma version
         carpetas.append(_PROMPTS_DIR / "estimation" / propia)
     carpetas += [_PROMPTS_DIR / _COMPARTIDAS / v for v in _hasta(_COMPARTIDAS, version)]
-    return Environment(
+    entorno = Environment(
         loader=FileSystemLoader([str(c) for c in carpetas]),
         trim_blocks=True,
         lstrip_blocks=True,
         undefined=StrictUndefined,  # una variable que falta da error, no un hueco en blanco
     )
+    entorno.globals["regla"] = REGLA_DURACION
+    return entorno
 
 
 def existe(caso: str, plantilla: str, version: str) -> bool:

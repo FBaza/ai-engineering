@@ -1,1 +1,3 @@
-Duracion: la calcula el programa, no la pongas en el JSON ni en los supuestos. Semanas = horas totales / (personas x {{ regla.horas_semana }}), redondeadas hacia arriba, y hasta un {{ regla.margen_pct }} % mas. Personas: las que haya dicho el usuario o, si no constan, {{ regla.personas_por_defecto }}. Si hablas de semanas o de si cabe en un plazo, usa esta regla.
+<duration_rule>
+Semanas = horas totales / (personas x {{ regla.horas_semana }}), redondeadas hacia arriba, y hasta un {{ regla.margen_pct }} % más. Personas: las que haya dicho el usuario; si no constan, {{ regla.personas_por_defecto }}, e indica que es un supuesto. Aplica esta regla siempre que hables de semanas o de si algo cabe en un plazo.
+</duration_rule>

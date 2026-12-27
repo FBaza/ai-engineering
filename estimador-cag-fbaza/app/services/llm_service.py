@@ -21,7 +21,6 @@ import structlog
 
 from app.config import Settings, get_settings
 from app.estimaciones import (
-    REGLA_DURACION,
     ajustar_equipo,
     aplicar,
     datos_para_prompt,
@@ -34,7 +33,7 @@ from app.prompts.loader import DEFAULT_PROMPT_VERSION, existe, render, render_es
 from app.schemas.actor_critic_boss import ActorCriticBossTrace
 from app.schemas.estimation import EstimationRequest, TurnObservation
 from app.schemas.structured_output import esquema_estimacion_completa, esquema_primer_turno
-from app.schemas.tier import TIER_CONFIG, TieredEstimationRequest
+from app.schemas.tier import ESQUEMAS_EN_HORAS, TIER_CONFIG, TieredEstimationRequest
 from app.services import llm_wrapper
 from app.services.cache_service import CacheService
 from app.services.json_utils import extraer_primer_json
@@ -393,7 +392,6 @@ def generate_session_estimation(
                 prompt_version,
                 output_format=request.output_format.value,
                 versiones=datos_para_prompt(session.versiones),
-                regla=REGLA_DURACION,
             )
             system_prompt = f"{system_prompt}\n\n{formato}"
 
@@ -504,6 +502,8 @@ def generate_tiered_estimation(
 
     tier = session.tier.value
     schema_cls = TIER_CONFIG[tier]["schema"]
+    if existe("shared", "duration_rule.j2", prompt_version):  # desde v4, las semanas las pone el codigo
+        schema_cls = ESQUEMAS_EN_HORAS.get(tier, schema_cls)
 
     request_id = uuid.uuid4().hex[:8]
     with session.turno_exclusivo(), structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id, tier=tier):
@@ -525,7 +525,12 @@ def generate_tiered_estimation(
             proveedor_preferido,
             prompt_version=prompt_version,
         )
-        structured_output = schema_cls.model_validate_json(texto_final).model_dump()
+        respuesta = schema_cls.model_validate_json(texto_final)
+        if tier in ESQUEMAS_EN_HORAS and isinstance(respuesta, ESQUEMAS_EN_HORAS[tier]):
+            # Con la ficha ya actualizada: el equipo puede haberse dicho en este mismo mensaje.
+            structured_output = respuesta.con_semanas(session.metadata_activa().assumed_team_size)
+        else:
+            structured_output = respuesta.model_dump()
 
         logger.info(
             "tiered_estimation_completed",

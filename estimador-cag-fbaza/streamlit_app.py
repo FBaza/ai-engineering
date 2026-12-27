@@ -178,9 +178,15 @@ def pintar_developer(datos: dict) -> None:
     pintar_supuestos(datos["stack_assumptions"])
 
 
+def pintar_base_duracion(datos: dict) -> None:
+    if datos.get("duration_basis"):
+        st.caption(f"Semanas calculadas con {datos['duration_basis']}.")
+
+
 def pintar_pm(datos: dict) -> None:
     equipo = datos["team_composition"]
     cifras([("Semanas", rango(*datos['duration_weeks_range'])), ("Personas", horas(equipo["size"]))])
+    pintar_base_duracion(datos)
     st.caption("Perfiles: " + ", ".join(equipo["roles"]))
     st.table([{"Fase": f["name"], "Semanas": horas(f["weeks"]), "Riesgo": NIVELES[f["risk_level"]]} for f in datos["phases"]])
     if datos["milestones"]:
@@ -195,6 +201,7 @@ def pintar_executive(datos: dict) -> None:
         ("Semanas", rango(duracion['min_weeks'], duracion['max_weeks'])),
         ("Confianza", NIVELES[datos["confidence_level"]]),
     ])
+    pintar_base_duracion(datos)
     st.info(texto_seguro(datos["go_no_go_recommendation"]))
     lista("Principales riesgos", datos["top_three_risks"])
 
@@ -377,7 +384,7 @@ ETIQUETAS = {
     "total_hours_range": "Horas", "weeks": "Semanas", "risk_level": "Riesgo", "milestones": "Hitos", "week": "Semana",
     "team_composition": "Equipo", "roles": "Perfiles", "size": "Personas", "blockers": "Posibles bloqueos",
     "headline_cost_range": "Coste (€)", "headline_duration_range": "Semanas", "min_eur": "mínimo", "max_eur": "máximo",
-    "min_weeks": "mínimo", "max_weeks": "máximo", "confidence_level": "Confianza", "top_three_risks": "Principales riesgos",
+    "duration_basis": "Semanas calculadas con", "min_weeks": "mínimo", "max_weeks": "máximo", "confidence_level": "Confianza", "top_three_risks": "Principales riesgos",
     "go_no_go_recommendation": "Recomendación", "answer": "Respuesta", "optional_extras": "Opcional, no incluido en el total",
     "version": "Versión", "changes": "Qué ha cambiado", "before": "Antes", "after": "Ahora", "delta": "Cambio", "reason": "Motivo",
     "previous_total_hours": "Horas de la versión anterior", "previous_total_cost_eur": "Coste de la versión anterior (€)",
