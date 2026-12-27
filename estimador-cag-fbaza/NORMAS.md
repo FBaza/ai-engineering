@@ -50,7 +50,7 @@ Borrador del 26/12/2026.
 | Id | Norma | Cómo se comprueba |
 |---|---|---|
 | S1 | La salida cumple un esquema estricto y se comprueba el contrato, no el modelo. | Prueba: respuestas inválidas se reintentan o se rechazan. |
-| S2 | Las cuentas las hace el código. | Prueba: los totales se recalculan y, desde v4, la duración sale de las horas y el equipo. |
+| S2 | Las cuentas las hace el código. | Prueba: los totales se recalculan y, desde v4, la duración sale de las horas y el equipo, y las vistas por perfil suman las tareas de la estimación vigente. |
 | S3 | Cada perfil cambia la estructura de la salida, no solo el tono. | Prueba: tres esquemas con campos distintos. |
 | S4 | El perfil no lo elige libremente el cliente. | Sin prueba: exige usuarios identificados. |
 | S5 | Una respuesta cortada se detecta antes de darla por buena. | Prueba: una respuesta cortada se marca y no se guarda en caché. |

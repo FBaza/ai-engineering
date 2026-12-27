@@ -17,14 +17,10 @@ A continuación tienes ejemplos de estimaciones previas bien formadas, de otro f
 {% include "duration_rule.j2" %}
 
 <instructions>
-Desglosa el trabajo por FASES (no por tareas sueltas ni componentes técnicos). Para cada fase indica las horas de trabajo y un nivel de riesgo (low/medium/high). Las fases van una detrás de otra. Lista los hitos visibles con el número de la fase a cuyo término ocurren (1 es la primera). Indica los roles del equipo. Las semanas y el tamaño del equipo los pone el programa con duration_rule: no los incluyas en el JSON. Lista los bloqueantes conocidos que podrían retrasar el plan.
+Desglosa el trabajo por FASES (no por tareas sueltas ni componentes técnicos). Reparte las tareas de la estimación por su número en `task_ids`: cada tarea va en una fase y solo en una; si abarca varias, en la que concentre más trabajo. Las horas, el coste y las semanas los calcula el programa: no los pongas en `view`. Para cada fase indica un nivel de riesgo (low/medium/high). Las fases van una detrás de otra. Lista los hitos visibles con el número de la fase a cuyo término ocurren (1 es la primera). Indica los roles del equipo. El tamaño del equipo también lo pone el programa. Lista los bloqueantes conocidos que podrían retrasar el plan.
 </instructions>
 
-<answer>
-En `answer`, contesta directamente al último mensaje en 1 a 4 frases. No inventes nada: si algo no consta, dilo.
-</answer>
-
-<output_schema>
-Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:
-{"answer": string, "phases": [{"name": string, "hours": number, "risk_level": "low"|"medium"|"high"}], "milestones": [{"name": string, "after_phase": integer}], "roles": [string], "blockers": [string]}
-</output_schema>{% include "_current_estimate.j2" %}
+{% set view_schema %}
+{"phases": [{"name": string, "task_ids": [integer], "risk_level": "low"|"medium"|"high"}], "milestones": [{"name": string, "after_phase": integer}], "roles": [string], "blockers": [string]}
+{%- endset %}
+{% include "_contract.j2" %}

@@ -33,13 +33,14 @@ from app.prompts.loader import DEFAULT_PROMPT_VERSION, existe, render, render_es
 from app.schemas.actor_critic_boss import ActorCriticBossTrace
 from app.schemas.estimation import EstimationRequest, TurnObservation
 from app.schemas.structured_output import esquema_estimacion_completa, esquema_primer_turno
-from app.schemas.tier import ESQUEMAS_EN_HORAS, TIER_CONFIG, TieredEstimationRequest
+from app.schemas.tier import TIER_CONFIG, TieredEstimationRequest
 from app.services import llm_wrapper
 from app.services.cache_service import CacheService
 from app.services.json_utils import extraer_primer_json
 from app.services.llm_wrapper import LLMServiceError  # re-exportado: quien ya importaba esto desde aqui sigue funcionando
 from app.services.structured_generation import generar_json_validado
 from app.sessions import MemoryUpdate, ProjectMetadata, Session, SessionExpiredError, actualizar_metadata_heuristica
+from app.vistas import esquema_vista, salida_vista
 
 __all__ = [
     "DEFAULT_PROMPT_VERSION",
@@ -315,6 +316,19 @@ def _observar_turno(
     return observacion
 
 
+def _guardar_version(session: Session, respuesta, mensaje: str) -> tuple[bool, str]:
+    """Aplica los cambios del turno. Devuelve si hay version nueva y el resumen para el historial."""
+    if session.versiones:
+        version = aplicar(session.versiones[-1], respuesta, mensaje)
+    else:
+        version = primera_version(respuesta.estimate, mensaje) if respuesta.estimate else None
+    if version is None:
+        return False, respuesta.answer
+    session.versiones = [*session.versiones, version]
+    tareas = "; ".join(t.name for t in version.tasks)
+    return True, f"{respuesta.answer}\n[Estimacion version {version.number}: {version.total_hours:g} h. Tareas: {tareas}]"
+
+
 def generate_session_estimation(
     session: Session,
     request: EstimationRequest,
@@ -400,17 +414,8 @@ def generate_session_estimation(
             completa ya va en cada prompt, repetirla ahi solo gastaria tokens."""
             nonlocal respuesta, hay_version_nueva
             respuesta = schema_cls.model_validate_json(texto_json)
-            if session.versiones:
-                version = aplicar(session.versiones[-1], respuesta, request.description)
-            else:
-                version = primera_version(respuesta.estimate, request.description) if respuesta.estimate else None
-            if version is not None:
-                session.versiones = [*session.versiones, version]
-            hay_version_nueva = version is not None
-            if version is None:
-                return respuesta.answer
-            tareas = "; ".join(t.name for t in version.tasks)
-            return f"{respuesta.answer}\n[Estimacion version {version.number}: {version.total_hours:g} h. Tareas: {tareas}]"
+            hay_version_nueva, resumen = _guardar_version(session, respuesta, request.description)
+            return resumen
 
         texto_final, metadatos, acb_trace, info_memoria = _generar_turno_conversacional(
             session,
@@ -496,14 +501,14 @@ def generate_tiered_estimation(
        app.services.actor_critic_boss.run_actor_critic_boss().
     4. Igual que generate_session_estimation(): actualiza historial y las DOS
        memorias de la sesion, y se niega a continuar una sesion archivada.
+    5. Desde v4, la vista muestra la estimacion vigente de la conversacion y los
+       cambios que se pidan en ella crean version, igual que en la vista normal
+       (app/vistas.py). Hasta v3, cada respuesta es una estimacion aparte.
     """
     if session.archivada:
         raise SessionExpiredError(session.session_id)
 
     tier = session.tier.value
-    schema_cls = TIER_CONFIG[tier]["schema"]
-    if existe("shared", "duration_rule.j2", prompt_version):  # desde v4, las semanas las pone el codigo
-        schema_cls = ESQUEMAS_EN_HORAS.get(tier, schema_cls)
 
     request_id = uuid.uuid4().hex[:8]
     with session.turno_exclusivo(), structlog.contextvars.bound_contextvars(request_id=request_id, session_id=session.session_id, tier=tier):
@@ -515,6 +520,19 @@ def generate_tiered_estimation(
             versiones=datos_para_prompt(session.versiones),
         )
 
+        con_versiones = existe("tier", "_contract.j2", prompt_version)
+        schema_cls = TIER_CONFIG[tier]["schema"]
+        if con_versiones:
+            schema_cls = esquema_vista(tier, session.versiones[-1] if session.versiones else None)
+        respuesta, hay_version_nueva = None, False
+
+        def registrar(texto_json: str) -> str:
+            nonlocal respuesta, hay_version_nueva
+            respuesta = schema_cls.model_validate_json(texto_json)
+            hay_version_nueva, resumen = _guardar_version(session, respuesta, request.description)
+            # La vista tambien va al historial: asi el turno siguiente conserva los mismos grupos.
+            return f"{resumen}\n[Vista {tier}: {respuesta.view.model_dump_json()}]" if respuesta.view else resumen
+
         texto_final, metadatos, acb_trace, info_memoria = _generar_turno_conversacional(
             session,
             system_prompt,
@@ -523,14 +541,16 @@ def generate_tiered_estimation(
             schema_cls,
             apply_actor_critic_boss,
             proveedor_preferido,
+            al_responder=registrar if con_versiones else None,
             prompt_version=prompt_version,
         )
-        respuesta = schema_cls.model_validate_json(texto_final)
-        if tier in ESQUEMAS_EN_HORAS and isinstance(respuesta, ESQUEMAS_EN_HORAS[tier]):
-            # Con la ficha ya actualizada: el equipo puede haberse dicho en este mismo mensaje.
-            structured_output = respuesta.con_semanas(session.metadata_activa().assumed_team_size)
+        if con_versiones:
+            session.versiones, cambia = ajustar_equipo(
+                session.versiones, session.metadata_activa().assumed_team_size, request.description, hay_version_nueva
+            )
+            structured_output = salida_vista(session.versiones, respuesta, cambia)
         else:
-            structured_output = respuesta.model_dump()
+            structured_output = schema_cls.model_validate_json(texto_final).model_dump()
 
         logger.info(
             "tiered_estimation_completed",

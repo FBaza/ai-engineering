@@ -54,7 +54,7 @@ COMUN = {"total_hours": 1, "total_cost_eur": 1, "duration_weeks_range": [3, 5], 
 TAREAS = [{"name": "Agenda", "hours": 72, "cost_eur": 3960, "confidence_pct": 85}]
 PRIMERA = COMUN | {"phases": TAREAS, "items": TAREAS, "text": "Explicacion"}
 POR_PERFIL = {
-    Tier.DEVELOPER: {"components": [{"name": "API", "hours": 40, "notes": None}], "technical_risks": [], "stack_assumptions": [], "uncertainty_drivers": [], "total_hours_range": [30, 50]},
+    Tier.DEVELOPER: {"answer": "Aqui la tienes.", "view": {"components": [{"name": "API", "task_ids": [1], "notes": None}], "technical_risks": [], "stack_assumptions": [], "uncertainty_drivers": []}, "components": [{"name": "API", "hours": 40, "notes": None}], "technical_risks": [], "stack_assumptions": [], "uncertainty_drivers": [], "total_hours_range": [30, 50]},
     Tier.PM: {"phases": [{"name": "Diseno", "weeks": 2, "risk_level": "low"}], "milestones": [], "team_composition": {"roles": ["Backend"], "size": 1}, "duration_weeks_range": [4, 6], "blockers": []},
     Tier.EXECUTIVE: {"headline_cost_range": {"min_eur": 1, "max_eur": 2}, "headline_duration_range": {"min_weeks": 4, "max_weeks": 6}, "confidence_level": "medium", "top_three_risks": [], "go_no_go_recommendation": "Adelante"},
 }

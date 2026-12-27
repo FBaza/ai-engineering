@@ -63,6 +63,7 @@ class Version(BaseModel):
     optional_extras: list[Extra] = Field(default_factory=list)
     text: str | None = None
     reasons: dict[int, str] = Field(default_factory=dict)
+    last_id: int = 0  # el mayor numero usado nunca: el de una tarea quitada no se reutiliza
 
     @property
     def total_hours(self) -> float:
@@ -79,6 +80,10 @@ class Version(BaseModel):
     @property
     def duration_weeks_range(self) -> tuple[int, int]:
         return semanas(self.total_hours, self.personas)
+
+    @property
+    def siguiente_id(self) -> int:
+        return max([self.last_id, *(t.id for t in self.tasks)]) + 1
 
 
 # --- Lo que devuelve el modelo ---------------------------------------------
@@ -174,8 +179,7 @@ def aplicar(vigente: Version, cambios: ActualizacionEstimacion, mensaje: str) ->
                 motivos[tarea.id] = cambio.reason
             tarea = nueva
         tareas.append(tarea)
-    siguiente_id = max((t.id for t in vigente.tasks), default=0) + 1
-    for i, nueva in enumerate(cambios.added, start=siguiente_id):
+    for i, nueva in enumerate(cambios.added, start=vigente.siguiente_id):
         tareas.append(
             Tarea(id=i, name=nueva.name, hours=nueva.hours, cost_eur=round(nueva.hours * tarifa_media, 2), confidence_pct=nueva.confidence_pct)
         )
@@ -190,8 +194,10 @@ def aplicar(vigente: Version, cambios: ActualizacionEstimacion, mensaje: str) ->
         team_size=vigente.team_size,
         assumptions=vigente.assumptions if cambios.assumptions is None else cambios.assumptions,
         optional_extras=vigente.optional_extras if cambios.optional_extras is None else cambios.optional_extras,
-        text=cambios.text or vigente.text,
+        # Sin texto nuevo, el anterior solo vale si las tareas son las mismas.
+        text=cambios.text or (None if motivos else vigente.text),
         reasons=motivos,
+        last_id=vigente.siguiente_id - 1 + len(cambios.added),
     )
     contenido = {"tasks", "assumptions", "optional_extras"}
     return None if version.model_dump(include=contenido) == vigente.model_dump(include=contenido) else version
@@ -245,6 +251,15 @@ def datos_para_prompt(versiones: list[Version]) -> dict | None:
     }
 
 
+def cambios_del_turno(versiones: list[Version], cambia: bool) -> dict:
+    anterior = versiones[-2] if cambia and len(versiones) > 1 else None
+    return {
+        "changes": [c.model_dump() | {"delta": c.delta} for c in diferencias(anterior, versiones[-1])] if anterior else [],
+        "previous_total_hours": anterior.total_hours if anterior else None,
+        "previous_total_cost_eur": anterior.total_cost_eur if anterior else None,
+    }
+
+
 def salida(versiones: list[Version], answer: str, cambia: bool, output_format: OutputFormat) -> dict:
     """La respuesta de la API: la estimacion completa vigente mas lo que ha pasado en este turno."""
     comun: dict = {"answer": answer, "estimate_changed": cambia}
@@ -260,7 +275,6 @@ def salida(versiones: list[Version], answer: str, cambia: bool, output_format: O
     supuestos = list(v.assumptions)
     if v.team_size is None:
         supuestos.append(f"Duración calculada con {v.personas} personas, porque no consta el tamaño del equipo.")
-    anterior = versiones[-2] if cambia and len(versiones) > 1 else None
     return comun | {
         "version": v.number,
         "total_hours": v.total_hours,
@@ -270,7 +284,5 @@ def salida(versiones: list[Version], answer: str, cambia: bool, output_format: O
         **({"text": v.text} if output_format is OutputFormat.NARRATIVE and v.text else {}),
         "assumptions": supuestos,
         "optional_extras": [e.model_dump() for e in v.optional_extras],
-        "changes": [c.model_dump() | {"delta": c.delta} for c in diferencias(anterior, v)] if anterior else [],
-        "previous_total_hours": anterior.total_hours if anterior else None,
-        "previous_total_cost_eur": anterior.total_cost_eur if anterior else None,
+        **cambios_del_turno(versiones, cambia),
     }

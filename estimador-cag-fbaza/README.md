@@ -111,9 +111,14 @@ puede probar en la pantalla con el **Modo técnico**.
 
 **Duración (v4)**: la calcula el código, no el modelo. Semanas = horas ÷ (personas × 35 horas útiles),
 redondeadas hacia arriba, con un margen de hasta el 10 %. Las personas salen de la ficha; si no constan,
-se usan 2 y se indica como supuesto. En las vistas de gestión y de dirección, el modelo da horas y el
-código pone las semanas. En texto libre el modelo recibe la regla, pero el código no corrige lo que
+se usan 2 y se indica como supuesto. En texto libre el modelo recibe la regla, pero el código no corrige lo que
 escribe: `evals/duracion.py` comprueba si la cumple.
+
+**Una sola estimación por conversación (v4)**: las vistas por perfil muestran la estimación vigente, no
+otra nueva. El modelo solo reparte las tareas en componentes o fases, por su número, y el código suma
+horas, coste y semanas; si el reparto no cuadra, se rechaza y se reintenta. Un cambio pedido en una
+vista crea versión y se ve en las demás. Los rangos de horas y de coste van del total a un 10 % más.
+Ver `app/vistas.py`. Hasta v3, cada vista es una estimación aparte con las cifras del modelo.
 
 ## Requisitos
 

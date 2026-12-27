@@ -27,8 +27,7 @@ RESPUESTAS = {
         "total_hours_range": [30, 50],
     },
     Tier.PM: {
-        "phases": [{"name": "Diseño", "weeks": 2, "hours": 140, "risk_level": "low"}],
-        "roles": ["Backend"],
+        "phases": [{"name": "Diseño", "weeks": 2, "risk_level": "low"}],
         "milestones": [],
         "team_composition": {"roles": ["Backend"], "size": 1.5},
         "duration_weeks_range": [4, 6],
@@ -37,7 +36,6 @@ RESPUESTAS = {
     Tier.EXECUTIVE: {
         "headline_cost_range": {"min_eur": 10000, "max_eur": 20000},
         "headline_duration_range": {"min_weeks": 4, "max_weeks": 6},
-        "total_hours": 292,
         "confidence_level": "medium",
         "top_three_risks": ["Plazo"],
         "go_no_go_recommendation": "Adelante",
@@ -45,10 +43,20 @@ RESPUESTAS = {
 }
 
 
+VISTAS_V4 = {
+    Tier.DEVELOPER: {"components": [{"name": "API", "task_ids": [1], "notes": None}], "technical_risks": ["Latencia"], "stack_assumptions": ["PostgreSQL"], "uncertainty_drivers": []},
+    Tier.PM: {"phases": [{"name": "Diseño", "task_ids": [1], "risk_level": "low"}], "milestones": [], "roles": ["Backend"], "blockers": []},
+    Tier.EXECUTIVE: {"confidence_level": "medium", "top_three_risks": ["Plazo"], "go_no_go_recommendation": "Adelante"},
+}
+
+
 def _primer_turno(vista: OutputFormat | Tier) -> str:
     datos = RESPUESTAS[vista]
     # Sirve para todas las versiones: hasta v3 se lee la estimacion suelta; en v4, la de "estimate".
-    return json.dumps(datos if isinstance(vista, Tier) else {"answer": "Cabe en el presupuesto.", "estimate": datos} | datos)
+    if isinstance(vista, Tier):
+        tareas = COMUN | {"items": [{"name": "API", "hours": 292, "cost_eur": 16060, "confidence_pct": 80}]}
+        return json.dumps(datos | {"answer": "Cabe en el presupuesto.", "estimate": tareas, "view": VISTAS_V4[vista]})
+    return json.dumps({"answer": "Cabe en el presupuesto.", "estimate": datos} | datos)
 
 
 class LLMSimulado:
@@ -282,3 +290,32 @@ def test_un_cambio_muestra_la_diferencia_y_los_extras_aparte(llm: LLMSimulado) -
     texto = _todo(at)
     assert at.metric[3].value == "940" and at.metric[3].delta == "+40"
     assert "+40 horas" in texto and "Opcional, no incluido" in texto
+
+
+def test_cambiar_de_vista_conserva_la_estimacion_y_muestra_los_cambios(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir("v4"), "Un sistema de facturacion")  # 900 h
+    at.selectbox(key="vista").set_value(Tier.EXECUTIVE).run()
+    llm.respuesta = json.dumps({"answer": "En una linea.", "view": VISTAS_V4[Tier.EXECUTIVE]})
+    _enviar(at, "Resumelo para direccion")
+    assert [m.value for m in at.metric][3:5] == ["49.500–54.450 €", "13–15"]
+    assert "900 horas de trabajo y 2 personas" in _todo(at)
+    llm.respuesta = json.dumps({
+        "answer": "Anadido.", "added": [{"name": "Pago", "hours": 100, "confidence_pct": 80, "reason": "Pides pago"}],
+        "view": VISTAS_V4[Tier.EXECUTIVE],
+    })
+    _enviar(at, "Anade pago con tarjeta")
+    assert "+100 horas" in _todo(at)
+    llm.memoria = json.dumps({"assumed_team_size": 4})
+    llm.respuesta = json.dumps({"answer": "Con 4 personas.", "view": VISTAS_V4[Tier.EXECUTIVE]})
+    _enviar(at, "Ahora somos 4")
+    assert "Cambian el equipo, la duración" in _todo(at)
+    descarga = _descarga(at)
+    assert "49.500" in descarga and "En una linea." in descarga and "Anadido." in descarga
+
+
+def test_un_mensaje_sin_proyecto_en_una_vista_solo_muestra_la_respuesta(llm: LLMSimulado) -> None:
+    at = _abrir("v4")
+    at.selectbox(key="vista").set_value(Tier.PM).run()
+    llm.respuesta = json.dumps({"answer": "Puedo estimar proyectos.", "estimate": None, "view": None})
+    _enviar(at, "Que sabes hacer?")
+    assert "Puedo estimar proyectos." in _todo(at) and not at.metric

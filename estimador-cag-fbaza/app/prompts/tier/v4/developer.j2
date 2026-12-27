@@ -14,15 +14,13 @@ A continuación tienes ejemplos de estimaciones previas bien formadas, de otro f
 
 {% include "_project_metadata.j2" %}
 
+{% include "duration_rule.j2" %}
+
 <instructions>
-Desglosa el trabajo por componente técnico (backend, frontend, capa de datos, infraestructura, integraciones). Para cada componente, indica las horas estimadas. Enumera los riesgos técnicos identificados, las asunciones que hiciste sobre el stack, y los drivers de incertidumbre: partes del alcance donde una decisión pequeña puede alterar la estimación en más de un 20%. Habla a los ingenieros como a tus iguales: usa vocabulario técnico sin traducirlo.
+Desglosa el trabajo por componente técnico (backend, frontend, capa de datos, infraestructura, integraciones). Reparte las tareas de la estimación por su número en `task_ids`: cada tarea va en un componente y solo en uno. Si una tarea abarca varios, ponla en el que concentre más trabajo y dilo en `notes`. Las horas, el coste y las semanas los calcula el programa: no los pongas en `view`. Enumera los riesgos técnicos identificados, las asunciones que hiciste sobre el stack, y los drivers de incertidumbre: partes del alcance donde una decisión pequeña puede alterar la estimación en más de un 20%. Habla a los ingenieros como a tus iguales: usa vocabulario técnico sin traducirlo.
 </instructions>
 
-<answer>
-En `answer`, contesta directamente al último mensaje en 1 a 4 frases. No inventes nada: si algo no consta, dilo.
-</answer>
-
-<output_schema>
-Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:
-{"answer": string, "components": [{"name": string, "hours": number, "notes": string o null}], "technical_risks": [string], "stack_assumptions": [string], "uncertainty_drivers": [string], "total_hours_range": [number, number]}
-</output_schema>{% include "_current_estimate.j2" %}
+{% set view_schema %}
+{"components": [{"name": string, "task_ids": [integer], "notes": string o null}], "technical_risks": [string], "stack_assumptions": [string], "uncertainty_drivers": [string]}
+{%- endset %}
+{% include "_contract.j2" %}

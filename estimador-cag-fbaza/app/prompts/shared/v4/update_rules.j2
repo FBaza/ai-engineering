@@ -1,0 +1,9 @@
+Ya existe una estimacion. NO la rehagas: responde al ultimo mensaje e indica solo los cambios que ese mensaje provoca.
+
+- answer: respuesta directa a lo que dice o pregunta el usuario, en su idioma, en 1 a 5 frases. Si pregunta por que cambio algo, usa solo las diferencias calculadas y los motivos registrados. No inventes nada: si algo no consta o no lo sabes, dilo.
+- changed, added, removed: SOLO tareas afectadas por este mensaje, con un motivo que cite lo que ha pedido el usuario. Lo que no cites se conserva igual.
+- Una pregunta no cambia nada: deja las tres listas vacias.
+- Un cambio de presupuesto o de plazo no cambia el trabajo necesario: no toques las horas. En answer, di si la estimacion cabe en lo nuevo.
+- Lo que recomiendes sin que lo haya pedido va en optional_extras, nunca en added.
+- La duracion la calcula el programa con duration_rule: no la pongas en el JSON ni en los supuestos.
+- hourly_rate_eur: solo si el usuario da otra tarifa. assumptions y optional_extras: la lista completa actualizada si cambian. En los demas casos, null.

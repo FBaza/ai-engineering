@@ -122,12 +122,14 @@ def con_signo(valor: float) -> str:
     return ("+" if valor > 0 else "−" if valor < 0 else "") + horas(abs(valor))
 
 
-def pintar_cambios(datos: dict) -> None:
+def pintar_cambios(datos: dict, detalle: bool = True) -> None:
     antes = datos.get("previous_total_hours")
     if antes is None:
         return
     st.markdown(f"**Qué ha cambiado: {con_signo(datos['total_hours'] - antes)} horas** (de {horas(antes)} a {horas(datos['total_hours'])})")
     if datos["changes"]:
+        if not detalle:
+            return
         st.table([
             {"Tarea": c["name"], "Antes": horas(c["before"]), "Ahora": horas(c["after"]), "Cambio": con_signo(c["delta"]), "Motivo": c["reason"] or "—"}
             for c in datos["changes"]
@@ -172,6 +174,7 @@ def pintar_formato(datos: dict) -> None:
 
 def pintar_developer(datos: dict) -> None:
     cifras([("Horas", rango(*datos["total_hours_range"])), ("Componentes", str(len(datos["components"])))])
+    pintar_cambios(datos)
     st.table([{"Componente": c["name"], "Horas": horas(c["hours"]), "Notas": c["notes"] or "—"} for c in datos["components"]])
     lista("Riesgos técnicos", datos["technical_risks"])
     lista("Qué puede cambiar la estimación", datos["uncertainty_drivers"])
@@ -187,6 +190,7 @@ def pintar_pm(datos: dict) -> None:
     equipo = datos["team_composition"]
     cifras([("Semanas", rango(*datos['duration_weeks_range'])), ("Personas", horas(equipo["size"]))])
     pintar_base_duracion(datos)
+    pintar_cambios(datos)
     st.caption("Perfiles: " + ", ".join(equipo["roles"]))
     st.table([{"Fase": f["name"], "Semanas": horas(f["weeks"]), "Riesgo": NIVELES[f["risk_level"]]} for f in datos["phases"]])
     if datos["milestones"]:
@@ -202,6 +206,7 @@ def pintar_executive(datos: dict) -> None:
         ("Confianza", NIVELES[datos["confidence_level"]]),
     ])
     pintar_base_duracion(datos)
+    pintar_cambios(datos, detalle=False)
     st.info(texto_seguro(datos["go_no_go_recommendation"]))
     lista("Principales riesgos", datos["top_three_risks"])
 
@@ -210,6 +215,8 @@ def pintar_estimacion(vista: OutputFormat | Tier, datos: dict) -> None:
     pintores = {Tier.DEVELOPER: pintar_developer, Tier.PM: pintar_pm, Tier.EXECUTIVE: pintar_executive}
     if datos.get("answer"):
         st.markdown(texto_seguro(datos["answer"]))
+    if datos.get("estimate_changed") is False and "version" not in datos:
+        return  # el mensaje no describe ningun proyecto: no hay nada que mostrar
     pintores.get(vista, pintar_formato)(datos)
 
 
@@ -381,9 +388,9 @@ ETIQUETAS = {
     "phases": "Fases", "items": "Tareas", "text": "Explicación", "name": "Nombre", "hours": "Horas", "cost_eur": "Coste (€)",
     "confidence_pct": "Confianza (%)", "components": "Componentes", "notes": "Notas", "technical_risks": "Riesgos técnicos",
     "stack_assumptions": "Supuestos sin confirmar", "uncertainty_drivers": "Qué puede cambiar la estimación",
-    "total_hours_range": "Horas", "weeks": "Semanas", "risk_level": "Riesgo", "milestones": "Hitos", "week": "Semana",
+    "total_hours_range": "Rango de horas", "weeks": "Semanas", "risk_level": "Riesgo", "milestones": "Hitos", "week": "Semana",
     "team_composition": "Equipo", "roles": "Perfiles", "size": "Personas", "blockers": "Posibles bloqueos",
-    "headline_cost_range": "Coste (€)", "headline_duration_range": "Semanas", "min_eur": "mínimo", "max_eur": "máximo",
+    "headline_cost_range": "Rango de coste (€)", "headline_duration_range": "Semanas", "min_eur": "mínimo", "max_eur": "máximo",
     "duration_basis": "Semanas calculadas con", "min_weeks": "mínimo", "max_weeks": "máximo", "confidence_level": "Confianza", "top_three_risks": "Principales riesgos",
     "go_no_go_recommendation": "Recomendación", "answer": "Respuesta", "optional_extras": "Opcional, no incluido en el total",
     "version": "Versión", "changes": "Qué ha cambiado", "before": "Antes", "after": "Ahora", "delta": "Cambio", "reason": "Motivo",
@@ -401,8 +408,9 @@ def valor_markdown(valor: Any) -> str:
     return "—" if valor is None else str(valor).replace("|", "/")
 
 
-def datos_markdown(datos: dict) -> list[str]:
-    if datos.get("estimate_changed") is False:
+def datos_markdown(datos: dict, vista: OutputFormat | Tier) -> list[str]:
+    es_perfil = isinstance(vista, Tier) and "version" in datos  # siempre se muestra, cambie o no la estimacion
+    if datos.get("estimate_changed") is False and not es_perfil:
         return ["", datos["answer"], "", "*La estimación no cambia.*"]
     datos = {k: v for k, v in datos.items() if k != "estimate_changed"}
     lineas = []
@@ -428,7 +436,7 @@ def conversacion_markdown(memoria: ProjectMetadata) -> str:
             if turno["archivos"]:
                 lineas += ["", "Adjuntos: " + ", ".join(turno["archivos"])]
         else:
-            lineas += ["", f"## Estimación · {VISTAS[turno['vista']]}", *datos_markdown(turno["datos"])]
+            lineas += ["", f"## Estimación · {VISTAS[turno['vista']]}", *datos_markdown(turno["datos"], turno["vista"])]
             lineas += [f"\n> {aviso}" for aviso in turno["avisos"]]
             revision = turno["revision"]
             lineas += ["", "Revisión adicional: " + (RESULTADOS_REVISION.get(revision.accepted_by, revision.accepted_by) if revision else "no activada") + "."]
