@@ -67,7 +67,7 @@ def test_las_semanas_de_la_frase_cuentan_con_el_equipo_de_ese_mismo_mensaje(chat
 
 
 def test_un_marcador_que_no_se_puede_rellenar_se_reintenta(chat: Conversacion) -> None:
-    sin_proyecto = {"estimate": None, "answer": "Puedo estimar proyectos."}
+    sin_proyecto = {"brief": "none", "estimate": None, "answer": "Puedo estimar proyectos."}
     assert "answer" in chat.pedir(OutputFormat.LINE_ITEMS, sin_proyecto | {"answer": "Son [HORAS]."}, sin_proyecto)
     primera = {"estimate": ESTIMACION, "view": _vista(Tier.EXECUTIVE)}
     chat.pedir(Tier.EXECUTIVE, primera | {"answer": "Sube [CAMBIO_HORAS]."}, primera | {"answer": "Son [HORAS]."})

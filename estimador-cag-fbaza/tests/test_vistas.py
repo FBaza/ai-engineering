@@ -145,7 +145,7 @@ def test_cambiar_el_equipo_desde_una_vista_mueve_las_semanas_y_no_las_horas(chat
 
 @pytest.mark.parametrize("tier", list(Tier))
 def test_un_mensaje_sin_proyecto_no_inventa_una_vista(chat: Conversacion, tier: Tier) -> None:
-    assert chat.pedir(tier, {"answer": "Puedo estimar proyectos.", "estimate": None, "view": None}) == {
+    assert chat.pedir(tier, {"answer": "Puedo estimar proyectos.", "brief": "none", "estimate": None, "view": None}) == {
         "answer": "Puedo estimar proyectos.", "estimate_changed": False,
     }
     assert chat.sesion.versiones == []

@@ -1,0 +1,412 @@
+{
+  "generated_at": "2026-12-27T09:05:25.332556+00:00",
+  "prompt_versions": [
+    "v4"
+  ],
+  "cases_total": 22,
+  "cases_passing": 11,
+  "rows": [
+    {
+      "id": "case-01-landing-free-text",
+      "category": "small_bounded",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "encontrados=['formulario', 'landing'] de ['formulario', 'landing']"
+        }
+      ]
+    },
+    {
+      "id": "case-02-booking-widget-phases",
+      "category": "small_bounded",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito cuatro datos: (1) ¿Quién gestiona las horas disponibles y las confirmaciones —el gimnasio tiene un backend propio o partimos de cero? (2) ¿El widget se integra en el sitio web del gimnasio o en un tercero, y con qué sistema? (3) ¿Cuántas reservas diarias espera el gimnasio en la fase inicial? (4) ¿Quién desarrolla —una o dos personas?"
+        }
+      ]
+    },
+    {
+      "id": "case-03-internal-tool-developer",
+      "category": "small_bounded",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Necesito cuatro datos para poder estimar: (1) ¿De dónde vienen las incidencias? ¿Hay un sistema actual que hay que integrar (p. ej., un ticket system existente, email, Slack) o creáis el listado manualmente? (2) ¿Cuántas incidencias esperáis que se gestionen al día o al mes? (3) ¿Qué funcionalidad más allá de marcar como resueltas y añadir nota: filtros, búsqueda, historial de cambios, o solo un listado plano? (4) ¿Hay infraestructura ya (servidor, base de datos, dominio) o partimos de cero?"
+        }
+      ]
+    },
+    {
+      "id": "case-04-crud-pm",
+      "category": "small_bounded",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "suma_fases=1.3sem vs duration_weeks_range=(2,2)"
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "duration_weeks_range=[2, 2] vs esperado (1.0, 3.0)"
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=tier_pm: abstrae el vocabulario de feature por diseno (D-047), delegado al juez LLM."
+        }
+      ]
+    },
+    {
+      "id": "case-05-admin-panel-line-items",
+      "category": "medium_components",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Necesito tres datos clave para estimar con precisión:\n\n1. ¿Este panel es **para una app SaaS existente** (integración con backend ya hecho) o hay que **construir también el backend** desde cero?\n2. ¿Cuántos **tipos de rol y permisos** aproximadamente? (p. ej., admin, moderador, usuario; o un árbol más complejo con permisos granulares)\n3. ¿Qué **acciones sensibles** entran en el log de auditoría? (logins, cambios de datos, eliminaciones, descargas, etc.)\n\nCon eso puedo darte una estimación fiable."
+        }
+      ]
+    },
+    {
+      "id": "case-06-dashboard-reports-pm",
+      "category": "medium_components",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito cuatro datos clave: ¿de dónde vienen los datos de ventas (base de datos propia, API de terceros como Shopify, o hay que integrar varios canales)? ¿Cuántos productos y canales aproximadamente? ¿Qué usuarios acceden al dashboard (solo admin interno o también staff de la tienda)? ¿El dashboard es una herramienta nueva o migración de uno existente?"
+        }
+      ]
+    },
+    {
+      "id": "case-07-crud-complex-developer",
+      "category": "medium_components",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar necesito cuatro datos: ¿Cuántas personas integran el equipo de desarrollo y cuánto tiempo tienen? ¿El backend ya existe (solo hay que exponer endpoints) o hay que construirlo desde cero? ¿La búsqueda avanzada es filtros con AND/OR anidados o solo campos individuales? ¿Qué volumen de pedidos esperan: miles al mes o decenas de miles?"
+        }
+      ]
+    },
+    {
+      "id": "case-08-knowledge-base-phases",
+      "category": "medium_components",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito cuatro datos clave: ¿cuántos artículos estimas que tendrá la base inicialmente y cuántos se crearán al mes?; ¿la plataforma debe integrarse con un sistema de autenticación existente o creamos uno desde cero?; ¿qué tecnología o alojamiento preferís (cloud, servidor propio)?; y ¿cuántas personas usarán la herramienta como editores y como lectores?"
+        }
+      ]
+    },
+    {
+      "id": "case-09-web-saas-free-text",
+      "category": "medium_components",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que comparar."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso bien formado, no se espera senal de incertidumbre."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 0.67,
+          "passed": true,
+          "details": "encontrados=['tablero', 'comentario'] de ['tablero', 'tarea', 'comentario']"
+        }
+      ]
+    },
+    {
+      "id": "case-10-fintech-compliance-executive",
+      "category": "large_external_deps",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito cuatro datos clave: (1) ¿Qué plataformas móviles necesitas—solo iOS, solo Android, o ambas? (2) ¿El KYC lo construís vosotros (captura de documento + reconocimiento facial) o integráis un proveedor tercero como IDology o similar? (3) ¿El backend ya existe o hay que construirlo desde cero? (4) ¿Tenéis un equipo interno de compliance y seguridad que valide el diseño durante el desarrollo, o esperáis la auditoría externa solo al final?"
+        }
+      ]
+    },
+    {
+      "id": "case-11-microservices-developer",
+      "category": "large_external_deps",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito cuatro datos clave: (1) ¿cuántos servicios separados vas a crear del monolito —estimación de granularidad—? (2) ¿Cuál es el stack actual del monolito (lenguaje, framework, BD)? (3) ¿Partís de cero en Kubernetes y Terraform, o hay ya experiencia en el equipo? (4) ¿Incluyo solo la migración técnica, o también refactor de código para ser stateless y listo para escalar horizontalmente?"
+        }
+      ]
+    },
+    {
+      "id": "case-12-data-pipeline-line-items",
+      "category": "large_external_deps",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito cuatro datos clave: 1) ¿Cuál es el volumen esperado de eventos por segundo o por día? 2) ¿Qué transformaciones concretas aplican en Spark (filtros simples, agregaciones, enriquecimiento con datos externos)? 3) ¿Delta Lake y Snowflake ya existen en vuestra infraestructura o hay que crearlos desde cero? 4) ¿Quién ejecutará el pipeline en producción: vosotros internamente o lo entregamos llave en mano con monitorización propia incluida?"
+        }
+      ]
+    },
+    {
+      "id": "case-13-multi-payment-gateway-phases",
+      "category": "large_external_deps",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito cuatro datos clave: ¿Qué catálogo de productos hay que construir (simple listado, con variantes, búsqueda facetada)? ¿El e-commerce es B2C o B2B, y cuántos vendedores/tiendas soportará (una sola o múltiples)? ¿Hay que integrar con un ERP o inventario existente, o partimos de cero? ¿Qué nivel de reportería y análisis de pagos necesitáis en el backoffice?"
+        }
+      ]
+    },
+    {
+      "id": "case-14-realtime-notifications-pm",
+      "category": "large_external_deps",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": false,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 0.0,
+          "passed": false,
+          "details": "sin cifras; responde: Antes de estimar, necesito aclarar cuatro cosas: 1) ¿Construimos el sistema de notificaciones desde cero o integramos con proveedores existentes (SendGrid, Twilio, Firebase)? 2) ¿Qué volumen de mensajes por segundo y qué SLA de latencia necesitáis? 3) ¿El sistema debe ser multi-tenant, o es un único servicio interno? 4) ¿Tenéis ya infraestructura (Kafka, RabbitMQ, Redis) o partimos de cero?"
+        }
+      ]
+    },
+    {
+      "id": "case-15-vague-scope-executive",
+      "category": "ambiguous",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: Para poder darte una estimación fiable, necesito entender mejor qué hace tu negocio y dónde está el dolor. Cuatro preguntas rápidas: (1) ¿Qué vendes —productos físicos, servicios, digitales, o una mezcla? (2) ¿Cuántos clientes activos tienes ahora y cuántos esperas en el primer año? (3) ¿Qué proceso manual o papel quieres automatizar primero —la toma de pedidos, el seguimiento, la facturación, algo más? (4) ¿Hay algo que ya funciona (un sistema legado, una hoja de cálculo, un fichero) que el nuevo sistema tiene que reemplazar o de dónde tiene que traer datos?"
+        }
+      ]
+    },
+    {
+      "id": "case-16-ambiguous-free-text",
+      "category": "ambiguous",
+      "mode": "free_text",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "ArithmeticConsistencyMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: texto libre, sin campos numericos que cuadrar."
+        },
+        {
+          "name": "RangeBoundsMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso ambiguo/limite, sin cifra esperada (ver UncertaintyAcknowledgedMetric)."
+        },
+        {
+          "name": "UncertaintyAcknowledgedMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A para mode=free_text: sin campo estructural de incertidumbre, delegado al juez LLM."
+        },
+        {
+          "name": "ContentRecallMetric",
+          "score": 1.0,
+          "passed": true,
+          "details": "N/A: caso sin componentes/tecnologias esperados (categoria ambigua/limite)."
+        }
+      ]
+    },
+    {
+      "id": "case-17-unclear-requirements-developer",
+      "category": "ambiguous",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: No puedo estimar sin saber qué va a hacer la app. ¿Cuáles son las 3-4 funcionalidades principales que el cliente necesita? Por ejemplo: catálogo de productos, reservas, pagos, geolocalización, comunicación con clientes... Una vez lo sepa, podré también preguntarle sobre plataformas (iOS, Android o ambas) y si tiene backend ya montado o hay que construirlo desde cero."
+        }
+      ]
+    },
+    {
+      "id": "case-18-client-no-clarity-phases",
+      "category": "ambiguous",
+      "mode": "phases_table",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: No puedo estimar sin saber qué construir. ¿Podrías responder cuatro cosas?: (1) ¿Cuál es el modelo de negocio — venta de productos, servicios, suscripción, marketplace? (2) ¿Qué módulos clave ve el usuario final — catálogo, carrito, perfil, dashboard de datos, facturación? (3) ¿Qué integraciones externas necesita — pagos, email, CRM, API propia? (4) ¿Cuántas personas trabajarán en el proyecto?"
+        }
+      ]
+    },
+    {
+      "id": "case-19-impossible-deadline-executive",
+      "category": "edge_contradiction",
+      "mode": "tier_executive",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: No puedo estimar esta propuesta tal como está planteada: un marketplace completo con pagos, mensajería, valoraciones y panel admin en dos semanas con una persona a tiempo parcial requeriría ~600–800 horas de desarrollo, lo que equivaldría a 40–50 horas/semana durante 4 meses. Antes de continuar, necesito aclarar cuatro puntos: (1) ¿Cuál es el verdadero plazo disponible y cuántas personas trabajarían a tiempo completo? (2) ¿Es posible hacer un MVP acotado en dos semanas (p.ej., solo listar productos y contacto vendedor) y ampliar después? (3) ¿El cliente aporta diseño, infraestructura o integraciones de pago ya negociadas? (4) ¿Qué módulo es el crítico para el lanzamiento: pagos, mensajería o valoraciones?"
+        }
+      ]
+    },
+    {
+      "id": "case-20-contradictory-requirements-pm",
+      "category": "edge_contradiction",
+      "mode": "tier_pm",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: El encargo tiene una contradicción fundamental: no se puede sincronizar datos en tiempo real con un servidor central si el sistema nunca tiene conexión a internet. ¿El cliente quiere (a) un sistema completamente offline que nunca se conecte, (b) un sistema que funcione offline pero sincronice cuando hay conexión disponible, o (c) algo intermedio, como sincronización manual bajo demanda? Con esa claridad puedo estimar."
+        }
+      ]
+    },
+    {
+      "id": "case-21-misaligned-resources-developer",
+      "category": "edge_contradiction",
+      "mode": "tier_developer",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: No puedo estimar este proyecto tal como está planteado. Un pipeline de datos a gran escala con procesamiento distribuido, múltiples fuentes externas y consistencia fuerte es un sistema muy complejo que requiere experiencia en arquitectura de datos, debugging distribuido y operaciones en producción. Un becario sin experiencia previa en datos no podría desarrollarlo solo, y dos semanas es un plazo insuficiente incluso para un equipo senior. Antes de estimar, necesito aclarar: ¿es una práctica de aprendizaje supervisado (con mentor dedicado)?, ¿cuál es el volumen de datos real (GB/día, eventos/seg)?, ¿qué fuentes externas (APIs, bases de datos, mensajerías)?, y ¿se puede reducir el alcance inicialmente (ej: pipeline simple sin garantías de consistencia fuerte, monofuente, sin procesamiento distribuido)?"
+        }
+      ]
+    },
+    {
+      "id": "case-22-tight-deadline-line-items",
+      "category": "edge_contradiction",
+      "mode": "line_items",
+      "prompt_version": "v4",
+      "passed": true,
+      "metrics": [
+        {
+          "name": "EstimacionPresente",
+          "score": 1.0,
+          "passed": true,
+          "details": "sin cifras; responde: No puedo estimar esto tal como está planteado. El cliente pide un e-commerce completo (catálogo, carrito, pagos, envíos, devoluciones, chat, programa de fidelización) para la semana que viene con presupuesto mínimo, pero eso no es viable: solo el catálogo + carrito + pagos son 200+ horas, y añadir envíos, devoluciones, chat y fidelización son otras 150+ horas más. Para empezar, necesito cuatro cosas concretas:\n\n1. ¿Cuántas personas van a trabajar en esto? (¿1, 2, 5?)\n2. ¿Qué es lo más importante para lanzar? (p.ej., solo catálogo + carrito sin devoluciones ni chat).\n3. ¿Hay backend o integraciones ya hechas (p.ej., pasarela de pagos, gestión de envíos)?\n4. ¿Cuál es el presupuesto real que tienen, en euros? (así veo qué scope cabe)."
+        }
+      ]
+    }
+  ]
+}

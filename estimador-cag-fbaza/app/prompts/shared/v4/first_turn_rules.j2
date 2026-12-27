@@ -1,4 +1,5 @@
-- estimate: null si when_to_ask indica que no des cifras, y entonces la explicación y las preguntas van en answer; también si el mensaje no habla de ningún encargo. En los demás casos es obligatoria.
+- brief: lo primero, clasifica el encargo según when_to_ask. "clear" si dice qué hay que construir, aunque falten detalles; "unknown" si no se sabe qué construir; "contradictory" si se contradice o no se podría construir; "none" si el mensaje no habla de ningún encargo.
+- estimate: obligatoria si brief es "clear"; null en los demás casos, y entonces la explicación y las preguntas van en answer.
 - confidence_pct, si se pide: más baja cuanto más hayas tenido que suponer.
 - Todos los costes en euros.
 - assumptions: como máximo 6 frases breves con lo que has supuesto por tu cuenta. Nada que haya dicho el usuario.

@@ -195,7 +195,7 @@ async def test_S2_el_equipo_del_propio_mensaje_ya_cuenta_y_cambiarlo_solo_mueve_
 
 @pytest.mark.asyncio
 async def test_mensaje_sin_proyecto_se_contesta_sin_inventar_estimacion(monkeypatch: pytest.MonkeyPatch) -> None:
-    llm = LLMSimulado([{"answer": "Puedo estimar proyectos.", "estimate": None}, PRIMERA])
+    llm = LLMSimulado([{"answer": "Puedo estimar proyectos.", "brief": "none", "estimate": None}, PRIMERA])
     _sid, salidas = await _conversar(monkeypatch, llm, ["Que sabes hacer?", "Una web de citas"])
     assert salidas[0] == {"answer": "Puedo estimar proyectos.", "estimate_changed": False}
     assert salidas[1]["version"] == 1

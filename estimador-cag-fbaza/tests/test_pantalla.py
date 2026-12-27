@@ -316,6 +316,6 @@ def test_cambiar_de_vista_conserva_la_estimacion_y_muestra_los_cambios(llm: LLMS
 def test_un_mensaje_sin_proyecto_en_una_vista_solo_muestra_la_respuesta(llm: LLMSimulado) -> None:
     at = _abrir("v4")
     at.selectbox(key="vista").set_value(Tier.PM).run()
-    llm.respuesta = json.dumps({"answer": "Puedo estimar proyectos.", "estimate": None, "view": None})
+    llm.respuesta = json.dumps({"answer": "Puedo estimar proyectos.", "brief": "none", "estimate": None, "view": None})
     _enviar(at, "Que sabes hacer?")
     assert "Puedo estimar proyectos." in _todo(at) and not at.metric

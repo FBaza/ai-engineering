@@ -3,6 +3,8 @@ app/prompts/structured_output/: hasta v3, una estimacion completa por turno; des
 una respuesta y, si procede, la estimacion (D-069).
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, create_model, model_validator
 
 from app.estimaciones import Extra
@@ -104,8 +106,22 @@ def esquema_estimacion_completa(output_format: OutputFormat) -> type[BaseModel]:
 
 
 class PrimerTurno(BaseModel):
+    """El modelo clasifica el encargo antes de estimar y el codigo comprueba que cumple: con un encargo
+    claro hay estimacion; si no se sabe que construir o se contradice, no la hay y se pregunta (D-080)."""
+
+    brief: Literal["clear", "unknown", "contradictory", "none"] | None = None
     answer: str = Field(..., min_length=1)
     estimate: BaseModel | None = None
+
+    @model_validator(mode="after")
+    def _estimar_o_preguntar(self) -> "PrimerTurno":
+        if self.estimate is None and self.brief in (None, "clear"):
+            raise ValueError("Falta estimate: es obligatoria si brief es 'clear'")
+        if self.estimate is not None and self.brief in ("unknown", "contradictory", "none"):
+            raise ValueError(f"Con brief '{self.brief}', estimate es null")
+        if self.brief in ("unknown", "contradictory") and "?" not in self.answer:
+            raise ValueError(f"Con brief '{self.brief}', answer contiene al menos una pregunta")
+        return self
 
     @model_validator(mode="after")
     def _marcadores(self) -> "PrimerTurno":
