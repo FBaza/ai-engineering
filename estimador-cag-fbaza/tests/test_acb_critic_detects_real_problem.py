@@ -19,15 +19,20 @@ from __future__ import annotations
 import pytest
 
 from app.services.actor_critic_boss import _generar_candidato, _run_critic, run_actor_critic_boss
+from app.sessions import ProjectMetadata
 from evals.acb_bad_candidates import BAD_CANDIDATES
 
 pytestmark = [pytest.mark.eval, pytest.mark.integration]
 
 
+def _contexto(bad) -> dict:
+    return {"user_prompt": bad.context, "memoria": ProjectMetadata(), "versiones": None, "mensajes_anteriores": []}
+
+
 @pytest.mark.parametrize("bad", BAD_CANDIDATES, ids=[b.id for b in BAD_CANDIDATES])
 def test_critic_detecta_el_problema_fabricado(bad) -> None:
     metadatos: dict = {}
-    feedback = _run_critic(contexto={"user_prompt": bad.context}, candidate_text=bad.candidate_json, metadatos=metadatos)
+    feedback = _run_critic(contexto=_contexto(bad), candidate_text=bad.candidate_json, metadatos=metadatos)
 
     assert feedback.issues, f"El Critic no detecto ningun problema en {bad.id} ({bad.razon})"
     categorias_detectadas = {issue.category for issue in feedback.issues}
@@ -61,7 +66,7 @@ def test_boss_no_acepta_sin_mas_un_candidato_con_error_aritmetico(monkeypatch: p
     _, _, traza = run_actor_critic_boss(
         messages=[{"role": "user", "content": bad.context}],
         max_tokens=1500,
-        contexto={"user_prompt": bad.context},
+        contexto=_contexto(bad),
         schema_cls=PhasesTableEstimate,
     )
 

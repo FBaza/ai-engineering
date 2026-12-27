@@ -17,7 +17,10 @@ el patrón Actor-Critic-Boss (opt-in) — ver la sección "Sesión 5" más abajo
 24/12 incluye además un framework de evals propio (`evals/`, Fase 0 de la Sesión 6)
 con golden dataset, métricas deterministas y juez LLM opcional.
 
-Ejercicios de las Sesiones 2, 3, 4 y 5 del Master en AI Engineering (LIDR).
+Ejercicios de las Sesiones 2 a 6 del Master en AI Engineering (LIDR).
+
+**Entrega de la Sesión 6 (stress test del CAG)**: el informe es [`evals/stress/REPORT.md`](evals/stress/REPORT.md) y los
+datos, [`evals/stress/results.csv`](evals/stress/results.csv). El trabajo adicional está en [`evals/stress/extras/`](evals/stress/extras/).
 
 ## Estructura
 
@@ -62,7 +65,8 @@ estimador-cag-fbaza/
 │   ├── metrics.py                    # 4 metricas deterministas, polimorficas por modo de salida
 │   ├── llm_judge.py                  # juez GEval/Haiku (DeepEval, AnthropicModel nativo)
 │   ├── acb_bad_candidates.py         # candidatos defectuosos fabricados a mano, para probar el Critic
-│   ├── versiones_prompt.json         # versiones cerradas (con huella), sin validar e informes
+│   ├── versiones_prompt.json         # versiones cerradas (con huella), informes y sin aprobar
+│   ├── stress/                       # stress test (Sesion 6): REPORT.md, results.csv y extras/
 │   └── reports/                      # un informe por version, lo genera tests/conftest.py
 ├── tests/
 │   ├── conftest.py                              # vuelca el reporte del golden dataset al terminar pytest
@@ -95,8 +99,8 @@ Ninguna instrucción para el modelo se escribe en Python: todas están en `app/p
 |---|---|---|
 | v1 | Delimitadores XML | 21 de 22 (24/12) |
 | v2 | Los mismos textos con delimitadores Markdown | Sin pasar |
-| v3 | v1 + límite de extensión y tecnologías descartadas. **Por defecto** | Sin pasar |
-| v4 | v3 + control de cambios: contesta preguntas y modifica solo lo pedido | Sin pasar: **sin validar** |
+| v3 | v1 + límite de extensión y tecnologías descartadas | Sin pasar |
+| v4 | v3 + control de cambios: contesta preguntas y modifica solo lo pedido. **Por defecto** | 16 de 22 (27/12): **no alcanza el mínimo de 21** |
 
 - Un caso de uso solo tiene carpeta para las versiones en las que cambió. Al pedir v3, cada uno
   usa su versión más alta que no pase de v3.
@@ -105,10 +109,11 @@ Ninguna instrucción para el modelo se escribe en Python: todas están en `app/p
 - Para medir una versión (cuesta dinero): `GOLDEN_PROMPT_VERSION=v4 uv run pytest -m eval` y, para diez
   conversaciones de cinco mensajes, `uv run python -m evals.conversaciones --version v4 --max-cost 0.60`.
 
-**Límite actual**: el control de cambios solo funciona con v4. Con la versión por defecto, cada
-mensaje, aunque sea una pregunta, da una estimación nueva y completa, sin mostrar las diferencias.
-Además, en «Explicado en texto» el total lo da el modelo, sin tareas con las que comprobarlo. v4 se
-puede probar en la pantalla con el **Modo técnico**.
+**Por qué v4 es la de por defecto sin haber aprobado**: es la única con control de cambios y la que se
+midió en el segundo stress test. Se queda corta en proyectos grandes. Con v1, v2 y v3, cada mensaje, aunque
+sea una pregunta, da una estimación nueva y completa, sin mostrar las diferencias. La versión se cambia en
+la pantalla con el **Modo técnico**. En «Explicado en texto» el total lo da el modelo, sin tareas con las
+que comprobarlo.
 
 **Duración (v4)**: la calcula el código, no el modelo. Semanas = horas ÷ (personas × 35 horas útiles),
 redondeadas hacia arriba, con un margen de hasta el 10 %. Las personas salen de la ficha; si no constan,

@@ -2,17 +2,13 @@
   "golden": {
     "v1": "evals/reports/golden_dataset_report.json",
     "v2": null,
-    "v3": null
+    "v3": null,
+    "v4": "evals/reports/golden_dataset_v4_intento2.json"
   },
-  "sin_validar": [
-    "estimation/v4",
-    "tier/v4",
-    "structured_output/v4",
-    "critic/v4",
-    "boss/v4",
-    "shared/v4",
-    "memory/v4"
-  ],
+  "sin_aprobar": {
+    "v4": "16 de 22; el minimo eran 21. Es la de por defecto por decision del autor (27/12/2026): es la unica con control de cambios y la del segundo stress test."
+  },
+  "sin_validar": [],
   "cerradas": {
     "estimation/v1/examples.j2": "592dd96309b2aade43ef940fb9812f35d6e172c1a9aa4b05a5691026100ffeb8",
     "estimation/v1/system.j2": "ca7698fd7ea2f1ce36d7e749871016c5624a4f2b8c45103b19a82909fc30068f",
@@ -42,6 +38,27 @@
     "attachments/v1/block.j2": "c629944db67fe02b43b800a7b92bbd749004e9aea9df0de5afdb48415115b580",
     "attachments/v1/only_attachment.j2": "91dd34ce2a12c0aaa82f403d9936d6add24008eebc916c4bb1ef2fe9621f60c3",
     "shared/v1/project_card.j2": "688466101fc73b31551a29b7d140641998c82c445adcc0a4a4e7dfa8fe597844",
-    "scope_judge/v1/criteria.j2": "e2f37fed7bb260d923bc6b13e74500f760686ede057a3b56d948cd54ff65aad1"
+    "scope_judge/v1/criteria.j2": "e2f37fed7bb260d923bc6b13e74500f760686ede057a3b56d948cd54ff65aad1",
+    "estimation/v4/examples.j2": "5cbf870f9f15f056c7e05deee6ec7eaf7eda77ad4946de4574d1dd43805daab7",
+    "estimation/v4/system.j2": "5d3f7edac0d66713d5aca80b3a4585756b336f111ac5f14244e8b3c1b8e198c1",
+    "estimation/v4/user.j2": "fde5193249fa84f3627b3cb5beacb49cb60124266184dc50b346920993cc32ea",
+    "tier/v4/_contract.j2": "6b983bedfbb4303e63c403c0c7c8120ac3a9aecbd5c5cfb5af22e44395a27682",
+    "tier/v4/_project_metadata.j2": "93b966d0b1a79c6238823fd918b5cb87e6d55c2e0576c2f1a08f0012ee092ca5",
+    "tier/v4/_project_type_context.j2": "8da96fa24ae620b921ca397320f08e3062311a12ba51a46903422becf29fae87",
+    "tier/v4/developer.j2": "19f783a01afe73d825ff82ad5b6c4703478dd5d1918e380bdfa39340453f7c09",
+    "tier/v4/executive.j2": "5a953e73090105f5abe1290c080659238c6c91b7f152633fb954f81f248b8497",
+    "tier/v4/pm.j2": "b16bc06a272925c2c8bdc56895d343aaba07c6fe011d6b3d6140d8fe2bc630c2",
+    "structured_output/v4/first_turn.j2": "9aca902d8cd570c3df0a0fa188e8aa6265bad82b82793697af845d468090ce30",
+    "structured_output/v4/update.j2": "465a20b4d5ff384655dc4294d54587c6e4ed74f93321f384977e7b7e6de4b104",
+    "critic/v4/review.j2": "a4099e30a6a052a090b1465398890f6eb9d6373f18222590876e1a5974baa4e4",
+    "boss/v4/decision.j2": "907902627d57ef04e868d825be03cb8440b540651abb19c064fbe95c74eecb25",
+    "shared/v4/current_estimate.j2": "146ee20c303b60bceebd5ae9ec80a021d583004892bd1e2d5b47594064bc5a90",
+    "shared/v4/duration_rule.j2": "cfa7d7ab83a24e2a0ad597b4e466829036890684af6ad47d5a2ed49e3a1d971a",
+    "shared/v4/first_turn_rules.j2": "4aa5342311c608a6ef38e25e1e2f5093ef2860e25ea5ee5ecb2ce2fc3ebf1a82",
+    "shared/v4/review_context.j2": "f6adc864bd382dc9ddd23dd3020d70dc40d35c47be2d7560361ff800b534cca2",
+    "shared/v4/totals_rule.j2": "671979e9c2d3c656175aff5dd47063116a4e559771cc02468121c99f93912300",
+    "shared/v4/update_rules.j2": "59adee793a7fb40ef7d387ec003e3748a50262c35363065b769d0e08cf852f3f",
+    "memory/v4/_team_rule.j2": "3da75912b0ef799a6f4543533e4e70d5ba51b2a761b1bb21524b4d6fd7e9a4b9",
+    "memory/v4/extraction.j2": "096ace1d6d82ec120b162601144baf4757f4388b78b74c268d8e9f3860d09f10"
   }
 }

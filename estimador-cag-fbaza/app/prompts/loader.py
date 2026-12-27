@@ -23,7 +23,7 @@ from app.sessions import ProjectMetadata
 
 logger = get_logger(componente="prompt_loader")
 
-DEFAULT_PROMPT_VERSION = "v3"
+DEFAULT_PROMPT_VERSION = "v4"
 
 _PROMPTS_DIR = Path(__file__).parent
 _COMPARTIDAS = "shared"

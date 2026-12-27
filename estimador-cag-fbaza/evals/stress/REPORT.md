@@ -1,96 +1,144 @@
-# Stress test del CAG — medir dónde rompe
+# Stress test del CAG: medir dónde rompe
 
-Sesión 6 ("Fundamentos de data driven AI"), ejercicio "Stress test del CAG: medir dónde rompe". Baseline cuantitativo del sistema CAG actual de `estimador-cag-fbaza/` (Sesiones 2-5), antes de comparar contra RAG en el directo.
+**Qué es esto.** Tenemos un programa que calcula cuántas horas y cuánto dinero cuesta hacer una aplicación. Se habla con él como en un chat. Para no perder el hilo, en cada mensaje vuelve a leer sus instrucciones, las notas que ha tomado y la parte reciente de la conversación. A esa forma de trabajar se la llama **CAG** (*Cache-Augmented Generation*): todo lo que necesita viaja dentro de cada pregunta.
 
-> **Revisión del 25/12/2026.** La primera versión atribuía la degradación al crecimiento de `additional_facts`. Era incorrecto: la prueba usó la memoria heurística, que no tiene ese campo, así que nunca llegó al prompt. Los datos de `results.csv` no han cambiado; sí las conclusiones y la lectura de la memoria.
+**Qué queremos saber.** Si la conversación se alarga o le damos documentos grandes, ¿se vuelve lento?, ¿sale caro?, ¿olvida cosas? Forzarlo a propósito para medirlo es un *stress test*.
 
-## Metodología (resumen)
+**Qué ha salido:**
 
-Dos experimentos independientes en vez de un único cruce combinatorio (ver `DECISIONS.md` D-059 del proyecto de seguimiento para el razonamiento completo y las adaptaciones de arquitectura):
+- **Se vuelve lento y caro poco a poco.** En la conversación más difícil, el mensaje 20 cuesta 3,3 veces lo que el primero. Desde el mensaje 8 tarda más de 8 segundos.
+- **Con documentos se rompe de golpe.** Falla con los cuatro tamaños probados.
+- **Recuerda el nombre del proyecto** hasta el final, pero una parte de su memoria deja de funcionar sin avisar.
 
-- **Experimento A — deriva de turnos**: 3 escenarios de 20 turnos (`growing`, `pivot`, `contradiction`), sin adjunto, × 3 repeticiones = 180 turnos.
-- **Experimento B — deriva de adjuntos**: 5 tamaños (0, 5, 20, 50, 100 KB) × 3 repeticiones = 15 peticiones, un turno fijo cada una.
+## Cómo se ha medido
 
-Runner **in-process** (`httpx.AsyncClient` + `ASGITransport` sobre `app.main:app`, `evals/stress/run.py`), no contra un servidor HTTP separado: permite leer `project_metadata_heuristica`/`project_metadata_llm` directamente de la sesión para `MemoryDriftMetric`, sin inventar el endpoint de debug `GET /sessions/{id}` que asume el enunciado (esta arquitectura no lo tiene). Presupuestos de ejemplo usados para `LatencyBudgetMetric`/`CostBudgetMetric`: 8000 ms y $0.02 por turno.
+Son dos pruebas separadas, para saber qué causa cada problema: 195 mediciones con el modelo `claude-haiku-4-5`, todas en [`results.csv`](results.csv).
 
-**Dos campos del evento `turn_observed` son siempre 0, a propósito**: `anchors_count` y `summary_chars` — esta arquitectura no implementa anclas ni resumen acumulativo (D-046, aparcado sin fecha). No es un hueco del arnés, es información real sobre el sistema medido.
+| Prueba | Qué se hace | Mediciones |
+|---|---|---|
+| **Conversaciones largas** | 3 conversaciones de 20 mensajes, repetidas 3 veces, sin documentos | 180 |
+| **Documentos** | El mismo mensaje con un PDF de 0, 5, 20, 50 y 100 KB, repetido 3 veces | 15 |
+
+Cada conversación pone a prueba algo distinto:
+
+- **`growing` (crece):** cada mensaje pide algo más. ¿Recordará el nombre del proyecto, que solo se dice al principio?
+- **`pivot` (cambia de idea):** en el mensaje 5 se cambia una tecnología, React, por otra, Flutter. ¿Se enterará?
+- **`contradiction` (se contradice):** el presupuesto es de 30.000 € en el mensaje 3 y de 80.000 € en el 8. ¿Con cuál se quedará?
+
+Un **presupuesto** es el máximo que aceptamos: aquí, **8 segundos** y **0,02 $** por mensaje. Así, «va lento» deja de ser una opinión: o cumple o no cumple.
 
 ## Tabla resumen
 
-| Escenario | Turnos OK | Latencia P50 | Latencia P95 | Coste acumulado (medio, 20 turnos) | Cache hit (exact/semantic) | Retención correcta del fact-tracker |
-|---|---|---|---|---|---|---|
-| `growing` | 60/60 | 6.093 ms | 9.614 ms | $0,1566 | 0% / 0% | 100% (`project_name` sobrevive 20 turnos) |
-| `pivot` | 60/60 | 7.450 ms | 15.046 ms | $0,1897 | 0% / 0% | `flutter` se retiene; `react` no concluyente (ver "Límites de esta medición") |
-| `contradiction` | 60/60 | 8.556 ms | 17.749 ms | $0,2162 | 0% / 0% | No concluyente (ver "Límites de esta medición") |
-| `attachment_probe` (0 KB) | 3/3 | — | — | $0,0157 (3 turnos) | 0% / 0% | n/a |
-| `attachment_probe` (5/20/50/100 KB) | 0/12 | — | — | — | — | n/a — **los 4 tamaños rompen antes de llamar al LLM** (ver "Hallazgos adicionales") |
+- **P50** es el tiempo normal: la mitad de los mensajes tarda menos.
+- **P95** es el tiempo de los mensajes lentos: solo 5 de cada 100 tardan más.
+- **Recall** es la parte de los datos importantes que sigue recordando.
 
-Cache hit rate 0%/0% en los tres escenarios no es un fallo del arnés: el flujo de sesión (`generate_session_estimation()`) no pasa por `cache_service.py` por diseño (documentado en `README.md` desde la Sesión 5) — cada turno de una conversación es, por construcción, un cache miss garantizado. No hay caché semántica implementada (D-046).
+| Escenario | Adjunto | Respuestas correctas | P50 latencia | P95 latencia | Coste total | Coste por conversación | Caché exacta | Caché semántica | Recall medio |
+|---|---|---|---|---|---|---|---|---|---|
+| `growing` | 0 KB | 60/60 | 6,1 s | 9,6 s | 0,4697 $ | 0,1566 $ | 0 % | 0 % | 100 % |
+| `pivot` | 0 KB | 60/60 | 7,5 s | 15,0 s | 0,5691 $ | 0,1897 $ | 0 % | 0 % | 100 % (1) |
+| `contradiction` | 0 KB | 60/60 | 8,6 s | 17,7 s | 0,6486 $ | 0,2162 $ | 0 % | 0 % | No válido (2) |
+| `attachment_probe` | 0 KB | 3/3 | 9,0 s | 9,1 s | 0,0162 $ | — | 0 % | 0 % | — |
+| `attachment_probe` | 5 KB | **0/3** | — | — | — | — | — | — | — |
+| `attachment_probe` | 20 KB | **0/3** | — | — | — | — | — | — | — |
+| `attachment_probe` | 50 KB | **0/3** | — | — | — | — | — | — | — |
+| `attachment_probe` | 100 KB | **0/3** | — | — | — | — | — | — | — |
+
+(1) Recuerda la tecnología nueva, Flutter. Esta medición no permite saber si olvida la antigua, React.
+
+(2) La comprobación dio un 0 %, pero estaba mal hecha: buscaba `30000` y la memoria escribe `30.000 EUR`. Se explica en «Límites».
+
+**¿Cumple los presupuestos?** El de dinero, casi siempre: 179 de 180 mensajes. El de tiempo, no: lo cumplen 44 de 60 mensajes en `growing`, 38 de 60 en `pivot` y 25 de 60 en `contradiction`.
+
+**¿Por qué la caché está al 0 %?** Una caché reutiliza respuestas ya dadas. En un chat cada mensaje es distinto, así que aquí no se usa, a propósito.
 
 ## Tres curvas
 
-### Latencia vs tokens de entrada (las 183 filas con `http_status=200`)
+### 1. Latencia frente a tokens
 
-| `tokens_in` | n | Latencia media |
+Un **token** es un trozo de palabra: así mide el modelo lo que lee y lo que escribe.
+
+| Tokens que lee (`tokens_in`) | Mensajes | Tiempo medio |
 |---|---|---|
-| 0 – 2.000 | 12 | 8.125 ms |
-| 2.000 – 3.500 | 20 | 5.944 ms |
-| 3.500 – 5.000 | 39 | 6.026 ms |
-| 5.000 – 7.000 | 77 | 7.720 ms |
-| 7.000 – 9.000 | 24 | 11.832 ms |
-| > 9.000 | 11 | 16.938 ms |
+| Menos de 2.000 | 12 | 8,1 s |
+| 2.000 – 3.500 | 20 | 5,9 s |
+| 3.500 – 5.000 | 39 | 6,0 s |
+| 5.000 – 7.000 | 77 | 7,7 s |
+| 7.000 – 9.000 | 24 | 11,8 s |
+| Más de 9.000 | 11 | 16,9 s |
 
-La latencia casi se **triplica** (5.944 → 16.938 ms) entre el tramo de 2-3,5K tokens y el de más de 9K, pero los tokens de entrada no son la causa directa. La latencia sigue a los tokens de **salida** (correlación 0,987, frente a 0,754 con los de entrada):
+Cuanto más lee, más tarda, pero sobre todo tarda por lo que **escribe**: el tiempo va casi pegado a los tokens de salida (correlación de 0,987, donde 1 es el máximo) y menos a los de entrada (0,754). Por eso el primer tramo es lento: son los primeros mensajes, con respuestas largas.
 
-| `tokens_out` | n | Latencia media |
-|---|---|---|
-| < 500 | 29 | 5.220 ms |
-| 500 – 700 | 71 | 6.568 ms |
-| 700 – 900 | 45 | 8.576 ms |
-| 900 – 1.200 | 18 | 11.211 ms |
-| ≥ 1.200 | 20 | 15.538 ms |
+### 2. Coste acumulado frente a turno
 
-### Coste acumulado vs turno (promedio de 3 repeticiones por escenario)
+Media de las tres repeticiones. Un turno es un mensaje con su respuesta.
 
 | Turno | `growing` | `pivot` | `contradiction` |
 |---|---|---|---|
-| 1 | $0,0053 | $0,0050 | $0,0051 |
-| 5 | $0,0281 | $0,0308 | $0,0306 |
-| 10 | $0,0679 | $0,0765 | $0,0794 |
-| 15 | $0,1105 | $0,1279 | $0,1402 |
-| 20 | $0,1566 | $0,1897 | $0,2162 |
+| 1 | 0,0053 $ | 0,0050 $ | 0,0051 $ |
+| 5 | 0,0281 $ | 0,0308 $ | 0,0306 $ |
+| 10 | 0,0679 $ | 0,0765 $ | 0,0794 $ |
+| 15 | 0,1105 $ | 0,1279 $ | 0,1402 $ |
+| 20 | 0,1566 $ | 0,1897 $ | 0,2162 $ |
+| **Turno 20 frente al turno 1** | **× 1,9** | **× 2,7** | **× 3,3** |
 
-Turno a turno, sin acumular, el turno 20 cuesta **1,9** veces lo que el turno 1 en `growing`, **2,7** en `pivot` y **3,3** en `contradiction`.
+### 3. Recall frente a N (`MemoryDriftMetric`)
 
-### `MemoryDriftMetric` vs N (turno de comprobación)
+N es el turno en el que se comprueba si aún recuerda el dato.
 
-| Escenario / hecho | Turno 1-5 | Turno 8-10 | Turno 12-16 | Turno 20 |
-|---|---|---|---|---|
-| `growing` / `aurora` (nombre, turno 1) | ✅ | ✅ | ✅ | ✅ |
-| `pivot` / `flutter` (stack nuevo, turno 5) | ✅ (desde t5) | ✅ | ✅ | ✅ |
-| `pivot` / `react` (stack descartado) | no concluyente | no concluyente | no concluyente | no concluyente |
-| `contradiction` / presupuesto (30.000 → 80.000 €) | no concluyente | no concluyente | no concluyente | no concluyente |
+| Dato que debe recordar | N = 1 | N = 5 | N = 10 | N = 15 | N = 20 |
+|---|---|---|---|---|---|
+| Nombre del proyecto, «Aurora» (`growing`, turno 1) | 100 % | 100 % | 100 % | 100 % | 100 % |
+| Tecnología nueva, «Flutter» (`pivot`, turno 5) | — | 100 % | 100 % | 100 % | 100 % |
+| Presupuesto (`contradiction`, turnos 3 y 8) | — | No válido | No válido | No válido | No válido |
 
-✅ = el hecho aparece en al menos una de las dos memorias.
+## Dónde empieza a romperse mi CAG y por qué
 
-## Hallazgos
+**No hay un mensaje en el que todo se rompa: se desgasta poco a poco, y lo que domina es el tiempo y el coste.** El tiempo medio supera los 8 segundos de forma continua desde el turno 8 en `contradiction` y desde el 13 en `pivot`; en `growing`, solo en el primero y en el último. El coste del turno 20 multiplica por 3,3 el del turno 1 en el peor caso. La causa es una bola de nieve: el programa relee sus seis últimas respuestas y, en las dos conversaciones más duras, cada vez escribe respuestas más largas (en `contradiction`, de 675 a 1.490 tokens de media). Teníamos un límite de **mensajes**, pero no de **tokens**. Es como limitar una mochila a seis libros sin mirar lo gordos que son.
 
-**¿A partir de qué turno empieza a romperse mi CAG, y qué domina la degradación?** No hay un turno de ruptura, sino una subida continua de coste y latencia: el turno 20 cuesta entre 1,9 y 3,3 veces lo que el turno 1. La causa es el **historial**, que está acotado en número de mensajes (12) pero no en tokens. Las respuestas del modelo se alargan (de 675 a 1.490 tokens en `contradiction`), cada una vuelve a entrar en el prompt durante los seis turnos siguientes y eso va acompañado de respuestas aún más largas. La suma de las seis respuestas anteriores explica casi por completo los tokens de entrada (correlación 0,999), con una base fija de unos 2.000 tokens. Donde las respuestas apenas crecen (`growing`), la entrada casi se estabiliza al llenarse la ventana; donde se duplican (`contradiction`), sigue subiendo hasta el final. Limitar mensajes no equivale a limitar contexto.
+**Lo que justificaría pasar a RAG son los documentos, no las conversaciones largas.** La bola de nieve se puede frenar sin cambiar de sistema, con un límite de tokens y respuestas más cortas. Con los documentos no basta: el PDF de 100 KB contiene 288.148 caracteres, y leerlo entero en cada mensaje sería lento y caro. Hoy ni siquiera llega a leerlo, porque el programa solo acepta 2.000 caracteres y falla en las 12 pruebas con PDF. Quitar ese tope no lo resolvería. **RAG** (*Retrieval-Augmented Generation*) busca y lee solo los trozos útiles: es como usar el índice de un libro en vez de leerlo entero para cada pregunta.
 
-**¿Qué constituiría un caso límite que justifica saltar a RAG?** El historial no lo es: se resuelve dentro del CAG con un presupuesto de tokens y respuestas más cortas. El caso límite está en los **documentos**: un PDF de 100 KB produce 288.148 caracteres, y meterlos enteros en cada turno no es viable en coste ni en latencia, aunque se corrija el límite de 2.000 caracteres que hoy los rechaza. Ahí sí compensa recuperar solo los fragmentos relevantes.
+## Dos formas de fallar
 
-### Límites de esta medición
+- **Fallar con ruido (*fail hard*).** Con los documentos sale un error. Es molesto, pero se ve y se puede arreglar.
+- **Fallar en silencio (*silent degradation*).** Una de las dos memorias del programa, la que escribe el propio modelo, tiene un máximo de 500 tokens. Al repetir la conversación `contradiction` ([datos](results_piloto_v1.csv)) se vio que, desde el turno 3, sus notas no cabían, llegaban cortadas y se tiraban. La memoria se quedaba congelada y nadie lo notaba.
 
-- **El coste y la latencia no incluyen la llamada que extrae la memoria.** `turn_observed` solo mide la llamada principal, así que las cifras de este informe son un mínimo.
-- **La métrica no reconocía la misma cifra escrita de otra forma** (buscaba `30000`; el extractor escribe `30.000 EUR`) y miraba las dos memorias juntas. Por eso `react` y el presupuesto figuran como no concluyentes.
-- **Al repetir los 8 primeros turnos se vio un fallo real:** el extractor tiene un máximo de 500 tokens de salida. Al superarlo (turno 3-4), el JSON llega cortado, se descarta, y la memoria del LLM queda congelada sin que el usuario lo note. Es un caso de degradación silenciosa.
+La segunda es más peligrosa: el programa sigue contestando con seguridad, pero con datos viejos.
 
-### Hallazgos adicionales encontrados en adjuntos (Experimento B), no corregidos durante esta medición
+## Límites de esta medición
 
-- **`EstimationRequest.description` (`max_length=2000`, Sesión 4) rompe con cualquier adjunto no trivial**: los 4 PDFs sintéticos (5, 20, 50, 100 KB) extraen entre 13.458 y 288.148 caracteres de texto — muy por encima del límite — y las 12 peticiones correspondientes (4 tamaños × 3 repeticiones) fallan el 100% de las veces, sin excepción. Los adjuntos (Sesión 5) nunca se habían probado con contenido de tamaño realista.
-- **Ese límite ni siquiera produce un 422 limpio**: la construcción de `EstimationRequest` en `app/routers/sessions.py::estimate_in_session()` vive fuera de cualquier `try/except`, así que el `ValidationError` de Pydantic se propaga como excepción sin manejar en vez de traducirse a una respuesta HTTP — un bug de robustez real, independiente del límite en sí.
-- Ninguno de los dos se corrige en este ejercicio (el enunciado prohíbe "optimizar el CAG" durante la medición); quedan en `BACKLOG.md` del proyecto de seguimiento con prioridad alta para después del 10/01/2027.
+- **El tiempo y el coste reales son mayores.** Solo se mide la respuesta principal, no la llamada que toma las notas de la memoria.
+- **La comprobación del presupuesto no era válida**, por la diferencia entre `30000` y `30.000 EUR`. Los datos no se han tocado; la métrica se corrigió después.
+- **No se pudo medir si recuerda el contenido de los documentos**, porque fallaron todos.
+- **`anchors_count` y `summary_chars` valen siempre 0.** Este programa no tiene anclas ni resumen de la conversación.
 
-## Datos crudos
+## Dónde está cada cosa
 
-`evals/stress/results.csv` — 195 filas (183 turnos completados con éxito, 12 fallos de validación del Experimento B), una fila por turno/petición, con las 13 columnas de `turn_observed` más `scenario_id`, `repeat_index`, `attachment_size_kb`, `http_status`, `crashed`, `error`, `latency_budget_passed`, `cost_budget_passed` y `memory_drift_json`.
+| Lo que pide el ejercicio | Dónde |
+|---|---|
+| Un evento `turn_observed` por mensaje, con 13 campos | [`app/schemas/estimation.py`](../../app/schemas/estimation.py) (`TurnObservation`) y [`app/services/llm_service.py`](../../app/services/llm_service.py) |
+| Las tres conversaciones y los datos que hay que recordar | [`scenarios.py`](scenarios.py) |
+| Los PDF de prueba, que se generan y no se suben | [`fixtures/build_pdfs.py`](fixtures/build_pdfs.py) |
+| Las tres métricas y sus pruebas | [`metrics.py`](metrics.py) y [`tests/test_stress_metrics.py`](../../tests/test_stress_metrics.py) |
+| El programa que lo ejecuta todo | [`run.py`](run.py) |
+
+Dos decisiones que el ejercicio pide justificar:
+
+- **Las métricas van en un archivo propio** porque miran cada mensaje y no la estimación. Usan el mismo formato que las demás (`MetricResult`).
+- **El test se ejecuta dentro del programa** (*in-process*) para poder leer la memoria. Con `--http` funciona contra un servidor aparte, pero no la mide.
+
+---
+
+## Trabajo adicional (no lo pedía el ejercicio)
+
+El ejercicio pide **medir sin mejorar**, y así se hizo: todo lo anterior describe el programa antes de tocarlo (etiqueta `stress-test-v1`). Después nos preguntamos: *si arreglamos lo que ha fallado, ¿se nota?* Esto es lo que añadimos para responder:
+
+| Extra | Qué aporta | Resultado |
+|---|---|---|
+| [Segundo stress test](extras/01-segundo-stress-test.md) | Repite las mismas conversaciones con el programa mejorado y con los criterios escritos antes de medir | Cumple 5 de 7 criterios |
+| [Comparación entre los dos](extras/02-comparacion.md) | Pone el antes y el después en la misma tabla | En `contradiction`, los mensajes lentos pasan de 17,7 a 4,8 s y la conversación cuesta un 48 % menos |
+| [Memoria que se corrige](extras/03-mejoras-del-estimador.md#1-una-memoria-que-no-se-congela) | Ya no se congela, y cambia el dato viejo por el nuevo | De 5 de 31 comprobaciones correctas a todas |
+| [Control de cambios](extras/03-mejoras-del-estimador.md#3-cambios-que-se-pueden-seguir) | Si solo se pregunta algo, las horas no se mueven; si se añade algo, se ve qué ha cambiado | Coherente en los 20 mensajes de la prueba |
+| [Diez conversaciones de calidad](extras/03-mejoras-del-estimador.md#7-más-pruebas-de-calidad) | Comprueban charlas completas, no solo mensajes sueltos | Descubrieron fallos que la prueba de mensajes sueltos no veía |
+
+**También hay algo que no mejoró:** la nueva versión acierta menos en la prueba de calidad (16 de 22 casos, frente a 21). Lo explicamos en la [comparación](extras/02-comparacion.md#lo-que-no-ha-mejorado-la-calidad).

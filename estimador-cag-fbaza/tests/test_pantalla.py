@@ -136,7 +136,7 @@ def _descarga(at: AppTest) -> str:
 
 def test_cifras_arriba_supuestos_aparte_y_ficha(llm: LLMSimulado) -> None:
     at = _enviar(_abrir(), "Un sistema de facturacion")
-    assert [(m.label, m.value) for m in at.metric] == [("Horas", "900"), ("Coste", "49.500 €"), ("Semanas", "3–5")]
+    assert [(m.label, m.value) for m in at.metric] == [("Horas", "900"), ("Coste", "49.500 €"), ("Semanas", "13–15")]  # 900 h entre 2 personas
     texto = _todo(at)
     assert "sin confirmar" in texto and "Un solo idioma" in texto
     assert "Ledger" in texto and "30.000 EUR" in texto
@@ -263,15 +263,15 @@ def test_nueva_conversacion_vacia_todo(llm: LLMSimulado) -> None:
     assert "Cuéntame qué quieres construir" in _todo(at)
 
 
-def test_con_la_version_por_defecto_cada_mensaje_da_una_estimacion_completa(llm: LLMSimulado) -> None:
-    """Limite conocido mientras v4 no pase el golden dataset."""
-    at = _enviar(_abrir(), "Un sistema de facturacion")
+def test_hasta_v3_cada_mensaje_da_una_estimacion_completa(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir("v3"), "Un sistema de facturacion")
     _enviar(at, "Por que son tantas horas?")
     assert len(at.metric) == 6 and not at.error
 
 
 def test_una_pregunta_se_contesta_sin_repetir_ni_cambiar_la_estimacion(llm: LLMSimulado) -> None:
-    at = _enviar(_abrir("v4"), "Un sistema de facturacion")
+    """Con la version por defecto, sin elegir nada."""
+    at = _enviar(_abrir(), "Un sistema de facturacion")
     llm.respuesta = json.dumps({"answer": "Porque la conciliacion bancaria es compleja."})
     _enviar(at, "Por que son tantas horas?")
     assert "conciliacion bancaria es compleja" in _todo(at)

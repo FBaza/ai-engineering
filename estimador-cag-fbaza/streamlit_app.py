@@ -57,8 +57,8 @@ VISTAS: dict[OutputFormat | Tier, str] = {
 VERSIONES_PROMPT = {
     "v1": "Original: instrucciones organizadas con etiquetas XML.",
     "v2": "Mismo contenido que la v1, organizado con formato Markdown.",
-    "v3": "Por defecto: la v1, más breve y sin tecnologías descartadas. Cada mensaje da una estimación nueva.",
-    "v4": "Sin validar: contesta preguntas, cambia solo lo que pides y muestra las diferencias.",
+    "v3": "La v1, más breve y sin tecnologías descartadas. Cada mensaje da una estimación nueva.",
+    "v4": "Por defecto: contesta preguntas, cambia solo lo que pides y muestra las diferencias.",
 }
 NIVELES = {"low": "Bajo", "medium": "Medio", "high": "Alto"}
 RESULTADOS_REVISION = {

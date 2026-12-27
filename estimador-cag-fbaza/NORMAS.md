@@ -16,7 +16,7 @@ Borrador del 26/12/2026.
 | P6 | Una variable que falta en una plantilla da error, no un hueco. | Prueba: el entorno de Jinja2 usa `StrictUndefined`. |
 | P7 | `system` y `user` viajan como mensajes separados. | Prueba: la llamada principal lleva los dos papeles. |
 | P8 | Las pruebas de plantillas son rápidas, sin red y van en CI. | Prueba: el flujo de CI usa clave falsa y excluye las pruebas de pago. |
-| P9 | Una versión nueva se compara con las demás sobre los mismos casos antes de usarla. | Prueba: la versión por defecto tiene un informe del golden dataset. |
+| P9 | Una versión nueva se compara con las demás sobre los mismos casos antes de usarla. | Prueba: la versión por defecto tiene un informe del golden dataset y, si no llega al mínimo, consta como «sin aprobar». |
 | P10 | El usuario solo da parámetros; no ve ni escribe el prompt. | Prueba: el contrato de entrada son campos tipados. |
 | P11 | Los bloques comunes van en parciales compartidos, no copiados. | Prueba: las tres plantillas por perfil incluyen los parciales. |
 | P12 | El system prompt define papel, instrucciones y restricciones, y es coherente con los ejemplos. | Prueba: cada versión tiene un bloque de papel, uno de formato y ejemplos. La coherencia se revisa a mano. |
