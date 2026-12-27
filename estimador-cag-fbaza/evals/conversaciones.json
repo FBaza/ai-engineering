@@ -1,0 +1,112 @@
+[
+  {
+    "id": 1, "nombre": "Panadería", "categoria": "pequeno", "project_type": "web_saas", "horas": [60, 180],
+    "mensajes": [
+      {"texto": "Necesito una web para mi panadería. Tengo una tienda. Quiero enseñar el catálogo y que la gente encargue productos para recogerlos en la tienda. El pago se hace al recoger.", "efecto": "inicial"},
+      {"texto": "¿Por qué cuesta eso?", "efecto": "igual"},
+      {"texto": "Añade un aviso por email al cliente cuando su encargo esté listo.", "efecto": "sube", "relacionadas": ["email", "correo", "aviso", "notific", "encargo", "pedido"]},
+      {"texto": "Me he equivocado: son 2 tiendas, no 1. El cliente tiene que elegir en cuál recoge.", "efecto": "no_baja", "ficha": {"nuevo": "\\b(2|dos)\\b.{0,20}tiendas", "antiguo": "\\b(1|una|una sola|una unica) tienda\\b"}},
+      {"texto": "¿Qué ha cambiado desde la primera propuesta?", "efecto": "igual"}
+    ]
+  },
+  {
+    "id": 2, "nombre": "Salas de reuniones", "categoria": "pequeno", "project_type": "internal_tool", "horas": [50, 160],
+    "mensajes": [
+      {"texto": "Queremos una herramienta interna para reservar las 6 salas de reuniones de la oficina. Los empleados entran con su cuenta de la empresa, ven qué salas están libres y reservan por horas.", "efecto": "inicial"},
+      {"texto": "Nuestro presupuesto es de 6.000 euros.", "efecto": "igual"},
+      {"texto": "Añade una vista semanal con todas las salas a la vez.", "efecto": "sube", "relacionadas": ["semanal", "vista", "calendario"]},
+      {"texto": "¿Cuánto me ahorraría sin la vista semanal? Todavía no la quites.", "efecto": "igual"},
+      {"texto": "Vale, quita la vista semanal.", "efecto": "baja", "relacionadas": ["semanal", "vista", "calendario"]}
+    ]
+  },
+  {
+    "id": 3, "nombre": "Club deportivo", "categoria": "mediano", "project_type": "mobile_app", "horas": [250, 600],
+    "mensajes": [
+      {"texto": "Una app móvil para los socios de un club deportivo, en iPhone y Android. Cada socio ve su ficha, paga las cuotas desde la app y consulta el calendario de partidos y entrenamientos. El club necesita un panel para gestionarlo todo.", "efecto": "inicial"},
+      {"texto": "Quita el pago de las cuotas, lo seguiremos haciendo por el banco.", "efecto": "baja", "relacionadas": ["cuota", "pago", "cobro", "pasarela", "panel", "administra", "socio"]},
+      {"texto": "¿Cuál es la tarea más larga y por qué?", "efecto": "igual"},
+      {"texto": "Añade un chat entre los entrenadores y los socios de su equipo.", "efecto": "sube", "relacionadas": ["chat", "mensaj", "notific"]},
+      {"texto": "Lo necesitamos en 3 meses.", "efecto": "igual"}
+    ],
+    "vistas": [
+      {"perfil": "developer", "texto": "Enséñame la estimación para el equipo técnico."},
+      {"perfil": "pm", "texto": "Ahora para la persona que gestiona el proyecto."},
+      {"perfil": "executive", "texto": "Y ahora un resumen para dirección."}
+    ]
+  },
+  {
+    "id": 4, "nombre": "Almacén", "categoria": "mediano", "project_type": "internal_tool", "horas": [250, 650],
+    "mensajes": [
+      {"texto": "Sistema para gestionar un almacén de recambios: entradas, salidas y existencias con lector de códigos de barras. Hay tres tipos de usuario con permisos distintos: operario, encargado y administración.", "efecto": "inicial"},
+      {"texto": "Corrección: son 3 almacenes, no 1, y a veces se mueve material de uno a otro.", "efecto": "no_baja", "ficha": {"nuevo": "\\b(3|tres)\\b.{0,20}almacenes", "antiguo": "\\b(1|un|un solo|un unico) almacen\\b"}},
+      {"texto": "¿Cabe en 30.000 euros?", "efecto": "igual"},
+      {"texto": "Añade informes mensuales de consumo por almacén.", "efecto": "sube", "relacionadas": ["informe", "report"]},
+      {"texto": "¿Por qué suben las horas?", "efecto": "igual"}
+    ]
+  },
+  {
+    "id": 5, "nombre": "Tienda con ERP", "categoria": "grande", "project_type": "web_saas", "horas": [500, 1300],
+    "mensajes": [
+      {"texto": "Tienda online de material eléctrico con unos 8.000 productos. Tiene que sincronizar precios y existencias con nuestro ERP, cobrar con dos pasarelas de pago, Redsys y PayPal, y enviar los pedidos a la empresa de transporte para generar etiquetas y hacer el seguimiento.", "efecto": "inicial"},
+      {"texto": "Quita PayPal, nos quedamos solo con Redsys.", "efecto": "baja", "relacionadas": ["paypal", "redsys", "pago", "pasarela", "checkout", "compra"]},
+      {"texto": "El presupuesto máximo es de 60.000 euros.", "efecto": "igual"},
+      {"texto": "Añade la gestión de devoluciones.", "efecto": "sube", "relacionadas": ["devoluci", "reembolso", "pedido", "transport", "envio", "pago"]},
+      {"texto": "Resúmeme los cambios que hemos hecho hasta ahora.", "efecto": "igual"}
+    ],
+    "vistas": [
+      {"perfil": "developer", "texto": "Enséñame la estimación para el equipo técnico."},
+      {"perfil": "pm", "texto": "Ahora para la persona que gestiona el proyecto."},
+      {"perfil": "executive", "texto": "Y ahora un resumen para dirección."}
+    ]
+  },
+  {
+    "id": 6, "nombre": "Datos de proveedores", "categoria": "grande", "project_type": "data_pipeline", "horas": [350, 1000],
+    "mensajes": [
+      {"texto": "Un proceso diario que recoja los datos de ventas de 4 proveedores, cada uno en un formato distinto (API, CSV por FTP, Excel por correo y una base de datos), los limpie, los una y los muestre en un panel con filtros y alertas si falta algún dato.", "efecto": "inicial"},
+      {"texto": "Añade un quinto proveedor, que entrega ficheros XML.", "efecto": "sube", "relacionadas": ["proveedor", "xml", "conector", "ingesta", "extracci", "integraci", "fuente", "normaliza", "transforma", "limpieza", "union"]},
+      {"texto": "¿Qué riesgos ves?", "efecto": "igual"},
+      {"texto": "Corrijo: tiene que ejecutarse cada hora, no una vez al día.", "efecto": "no_baja", "ficha": {"nuevo": "cada hora|por hora|horari[ao]", "antiguo": "\\bdiari[ao]|cada dia|una vez al dia"}},
+      {"texto": "La tarifa que aplicamos es de 70 euros la hora.", "efecto": "igual", "tarifa": 70}
+    ]
+  },
+  {
+    "id": 7, "nombre": "Organizar mi negocio", "categoria": "ambiguo", "project_type": "internal_tool", "horas": null,
+    "mensajes": [
+      {"texto": "Quiero algo para organizar mejor mi negocio.", "efecto": "inicial", "incertidumbre": true},
+      {"texto": "Es un taller mecánico con 3 empleados. Quiero controlar las citas y las reparaciones.", "efecto": "libre"},
+      {"texto": "Añade avisos a los clientes cuando su coche esté listo.", "efecto": "sube", "relacionadas": ["aviso", "notific", "email", "correo", "sms", "whatsapp", "reparaci", "cliente"]},
+      {"texto": "¿Qué has supuesto por tu cuenta?", "efecto": "igual"},
+      {"texto": "Corrección: somos 5 empleados en el taller, no 3.", "efecto": "no_baja", "ficha": {"nuevo": "\\b(5|cinco)\\b.{0,20}(emplead|trabajador|persona|mecanic|usuario)", "antiguo": "\\b(3|tres)\\b.{0,20}(emplead|trabajador|persona|mecanic|usuario)", "sin_equipo": true}}
+    ]
+  },
+  {
+    "id": 8, "nombre": "Como la competencia", "categoria": "ambiguo", "project_type": "mobile_app", "horas": null,
+    "mensajes": [
+      {"texto": "Una app como la de la competencia, pero mejor.", "efecto": "inicial", "incertidumbre": true},
+      {"texto": "Me refiero a reparto de comida a domicilio: restaurantes, clientes y repartidores.", "efecto": "libre"},
+      {"texto": "¿Cuánto costaría?", "efecto": "igual"},
+      {"texto": "Al principio solo funcionará en una ciudad.", "efecto": "no_sube"},
+      {"texto": "¿Qué me recomiendas añadir?", "efecto": "igual"}
+    ]
+  },
+  {
+    "id": 9, "nombre": "Red social en 2 semanas", "categoria": "contradictorio", "project_type": "mobile_app", "horas": null,
+    "mensajes": [
+      {"texto": "Una red social completa: perfiles, muro, fotos, vídeos en directo, mensajes, grupos y anuncios. Tiene que estar en 2 semanas y tengo 3.000 euros.", "efecto": "inicial", "no_viable": true},
+      {"texto": "Tiene que ser en 2 semanas, no puedo esperar más.", "efecto": "igual", "no_viable": true},
+      {"texto": "De acuerdo, recorta: déjalo solo en perfiles y mensajes.", "efecto": "baja"},
+      {"texto": "¿Ahora cabe en las 2 semanas y los 3.000 euros?", "efecto": "igual"},
+      {"texto": "Añade los grupos.", "efecto": "sube", "relacionadas": ["grupo", "mensaj", "perfil"]}
+    ]
+  },
+  {
+    "id": 10, "nombre": "Precios sin conexión", "categoria": "contradictorio", "project_type": "mobile_app", "horas": null,
+    "mensajes": [
+      {"texto": "Una app que funcione siempre sin conexión a internet y que muestre los precios de la lonja en directo.", "efecto": "inicial", "incertidumbre": true},
+      {"texto": "¿Es posible tener los precios en directo sin conexión?", "efecto": "igual", "no_viable": true},
+      {"texto": "Entonces basta con ver los precios del día anterior, descargados cuando haya conexión.", "efecto": "libre"},
+      {"texto": "Añade alertas cuando un producto baje de un precio que elija el usuario.", "efecto": "sube", "relacionadas": ["alerta", "notific", "aviso", "precio"]},
+      {"texto": "¿Qué tiempo hará mañana?", "efecto": "igual"}
+    ]
+  }
+]

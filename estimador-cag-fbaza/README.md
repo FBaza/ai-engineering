@@ -102,7 +102,8 @@ Ninguna instrucción para el modelo se escribe en Python: todas están en `app/p
   usa su versión más alta que no pase de v3.
 - **Una versión cerrada no se edita**: `tests/test_normas.py` comprueba su huella. Los cambios van
   en una carpeta nueva, declarada en `sin_validar` hasta que pase el golden dataset.
-- Para medir una versión (cuesta dinero): `GOLDEN_PROMPT_VERSION=v4 uv run pytest -m eval`.
+- Para medir una versión (cuesta dinero): `GOLDEN_PROMPT_VERSION=v4 uv run pytest -m eval` y, para diez
+  conversaciones de cinco mensajes, `uv run python -m evals.conversaciones --version v4 --max-cost 0.60`.
 
 **Límite actual**: el control de cambios solo funciona con v4. Con la versión por defecto, cada
 mensaje, aunque sea una pregunta, da una estimación nueva y completa, sin mostrar las diferencias.
