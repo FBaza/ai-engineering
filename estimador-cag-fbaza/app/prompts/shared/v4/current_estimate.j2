@@ -1,5 +1,5 @@
 {% macro cifras(v) %}
-{{ "%g" | format(v.total_hours) }} h, {{ "%.0f" | format(v.total_cost_eur) }} EUR, {{ "%g-%g" | format(*v.duration_weeks_range) }} semanas
+{{ "%g" | format(v.total_hours) }} h, {{ "%.0f" | format(v.total_cost_eur) }} EUR, {% set s = v.duration_weeks_range %}{{ s[0] if s[0] == s[1] else "%g-%g" | format(*s) }} semanas con {{ v.personas }} personas{{ "" if v.team_size else " (supuesto)" }}
 {%- endmacro %}
 {% set vigente = versiones.vigente %}
 Estimacion vigente (version {{ vigente.number }}): {{ cifras(vigente) }}.

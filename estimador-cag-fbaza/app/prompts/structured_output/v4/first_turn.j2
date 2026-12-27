@@ -1,16 +1,18 @@
 <output_schema>
 Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:
 {% if output_format == "phases_table" %}
-{"answer": string, "estimate": {"phases": [{"name": string, "hours": number, "cost_eur": number, "confidence_pct": number}], "total_hours": number, "total_cost_eur": number, "duration_weeks_range": [number, number], "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null}
+{"answer": string, "estimate": {"phases": [{"name": string, "hours": number, "cost_eur": number, "confidence_pct": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null}
 {% elif output_format == "line_items" %}
-{"answer": string, "estimate": {"items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "duration_weeks_range": [number, number], "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null}
+{"answer": string, "estimate": {"items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null}
 {% elif output_format == "narrative" %}
-{"answer": string, "estimate": {"text": string, "items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "duration_weeks_range": [number, number], "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null}
+{"answer": string, "estimate": {"text": string, "items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null}
 {% endif %}
 - answer: respuesta directa al mensaje, en 1 a 4 frases. Si el usuario da un presupuesto o un plazo, di si la estimación cabe.
 - estimate: null solo si el mensaje no describe ningún proyecto que se pueda estimar.
 - Todos los costes en euros.
 - assumptions: como máximo 6 frases breves con lo que has supuesto por tu cuenta. Nada que haya dicho el usuario.
+- {% include "duration_rule.j2" %}
+
 - optional_extras: lo que recomendarías y el usuario no ha pedido. No lo incluyas en las tareas ni en el total.
 {% if output_format == "narrative" %}
 - text: explica la estimación sin repetir las cifras, que se muestran aparte.

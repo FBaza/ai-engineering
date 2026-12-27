@@ -7,12 +7,25 @@ estimacion nueva: un presupuesto mayor sumo 100 horas a las mismas tareas y, al
 preguntar por que, el modelo se invento el motivo (D-069).
 """
 
+import math
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.estimation import OutputFormat
 
 TARIFA_POR_DEFECTO_EUR = 55.0  # la de los ejemplos del prompt
 _MAX_VERSIONES_EN_PROMPT = 6
+
+# Duracion: la calcula el codigo para que siempre encaje con las horas y el equipo (D-075).
+# Los prompts v4 reciben estos mismos valores.
+REGLA_DURACION = {"horas_semana": 35, "margen_pct": 10, "personas_por_defecto": 2}
+
+
+def semanas(horas: float, personas: int) -> tuple[int, int]:
+    minimo = horas / (personas * REGLA_DURACION["horas_semana"])
+    maximo = minimo * (1 + REGLA_DURACION["margen_pct"] / 100)
+    # El redondeo previo evita que 11.000000000000002 se convierta en 12.
+    return math.ceil(round(minimo, 6)), math.ceil(round(maximo, 6))
 
 
 class Extra(BaseModel):
@@ -45,7 +58,7 @@ class Version(BaseModel):
     number: int
     message: str
     tasks: list[Tarea]
-    duration_weeks_range: tuple[float, float]
+    team_size: int | None = None  # None: el usuario no lo ha dicho
     assumptions: list[str]
     optional_extras: list[Extra] = Field(default_factory=list)
     text: str | None = None
@@ -58,6 +71,14 @@ class Version(BaseModel):
     @property
     def total_cost_eur(self) -> float:
         return round(sum(t.cost_eur for t in self.tasks), 2)
+
+    @property
+    def personas(self) -> int:
+        return self.team_size or REGLA_DURACION["personas_por_defecto"]
+
+    @property
+    def duration_weeks_range(self) -> tuple[int, int]:
+        return semanas(self.total_hours, self.personas)
 
 
 # --- Lo que devuelve el modelo ---------------------------------------------
@@ -88,7 +109,6 @@ class ActualizacionEstimacion(BaseModel):
     added: list[TareaNueva] = Field(default_factory=list)
     removed: list[TareaQuitada] = Field(default_factory=list)
     hourly_rate_eur: float | None = Field(None, gt=0)
-    duration_weeks_range: tuple[float, float] | None = None
     assumptions: list[str] | None = None
     optional_extras: list[Extra] | None = None
     text: str | None = None
@@ -128,7 +148,6 @@ def primera_version(estimacion: BaseModel, mensaje: str) -> Version:
             Tarea(id=i, name=f.name, hours=f.hours, cost_eur=f.cost_eur, confidence_pct=getattr(f, "confidence_pct", None))
             for i, f in enumerate(filas, start=1)
         ],
-        duration_weeks_range=estimacion.duration_weeks_range,
         assumptions=estimacion.assumptions,
         optional_extras=estimacion.optional_extras,
         text=getattr(estimacion, "text", None),
@@ -164,19 +183,33 @@ def aplicar(vigente: Version, cambios: ActualizacionEstimacion, mensaje: str) ->
     if cambios.hourly_rate_eur is not None:
         tareas = [t.model_copy(update={"cost_eur": round(t.hours * cambios.hourly_rate_eur, 2)}) for t in tareas]
 
-    duracion = cambios.duration_weeks_range
     version = Version(
         number=vigente.number + 1,
         message=mensaje,
         tasks=tareas,
-        duration_weeks_range=(min(duracion), max(duracion)) if duracion else vigente.duration_weeks_range,
+        team_size=vigente.team_size,
         assumptions=vigente.assumptions if cambios.assumptions is None else cambios.assumptions,
         optional_extras=vigente.optional_extras if cambios.optional_extras is None else cambios.optional_extras,
         text=cambios.text or vigente.text,
         reasons=motivos,
     )
-    contenido = {"tasks", "duration_weeks_range", "assumptions", "optional_extras"}
+    contenido = {"tasks", "assumptions", "optional_extras"}
     return None if version.model_dump(include=contenido) == vigente.model_dump(include=contenido) else version
+
+
+def ajustar_equipo(versiones: list[Version], equipo: int | None, mensaje: str, es_nueva: bool) -> tuple[list[Version], bool]:
+    """Pone en la version vigente las personas de la ficha. Devuelve tambien si la estimacion cambia en este turno.
+
+    Va despues de actualizar la ficha: el equipo puede haberse dicho en este mismo mensaje.
+    Si solo cambia el equipo, cambia la duracion y eso es una version mas.
+    """
+    if not versiones or versiones[-1].team_size == equipo:
+        return versiones, es_nueva
+    vigente = versiones[-1]
+    ajustada = vigente.model_copy(update={"team_size": equipo})
+    if es_nueva or ajustada.personas == vigente.personas:
+        return [*versiones[:-1], ajustada], es_nueva
+    return [*versiones, ajustada.model_copy(update={"number": vigente.number + 1, "message": mensaje, "reasons": {}})], True
 
 
 def diferencias(antes: Version, despues: Version) -> list[Cambio]:
@@ -224,6 +257,9 @@ def salida(versiones: list[Version], answer: str, cambia: bool, output_format: O
         | ({"confidence_pct": 50.0 if t.confidence_pct is None else t.confidence_pct} if por_fases else {})
         for t in v.tasks
     ]
+    supuestos = list(v.assumptions)
+    if v.team_size is None:
+        supuestos.append(f"Duración calculada con {v.personas} personas, porque no consta el tamaño del equipo.")
     anterior = versiones[-2] if cambia and len(versiones) > 1 else None
     return comun | {
         "version": v.number,
@@ -232,7 +268,7 @@ def salida(versiones: list[Version], answer: str, cambia: bool, output_format: O
         "duration_weeks_range": list(v.duration_weeks_range),
         "phases" if por_fases else "items": filas,
         **({"text": v.text} if output_format is OutputFormat.NARRATIVE and v.text else {}),
-        "assumptions": v.assumptions,
+        "assumptions": supuestos,
         "optional_extras": [e.model_dump() for e in v.optional_extras],
         "changes": [c.model_dump() | {"delta": c.delta} for c in diferencias(anterior, v)] if anterior else [],
         "previous_total_hours": anterior.total_hours if anterior else None,

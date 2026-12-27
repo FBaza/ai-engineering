@@ -20,11 +20,21 @@ Ver el apunte de la leccion de esta sesion:
 material-lidr/plataforma/sesion-03/04-abstraccion-proveedores-fallback-apunte.md
 """
 
+import random
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
+from typing import Any
 
+import httpx
 import litellm
-from litellm.exceptions import AuthenticationError, RateLimitError, ServiceUnavailableError, Timeout
+from litellm.exceptions import (
+    LITELLM_EXCEPTION_TYPES,
+    APIConnectionError,
+    AuthenticationError,
+    InternalServerError,
+    RateLimitError,
+    ServiceUnavailableError,
+)
 
 from app.config import Settings, get_settings
 from app.logging_config import get_logger
@@ -35,6 +45,15 @@ logger = get_logger(componente="wrapper")
 # litellm es bastante ruidoso por defecto (imprime avisos propios por su
 # cuenta). Lo desactivamos porque ya tenemos nuestro propio logging.
 litellm.suppress_debug_info = True
+
+# Fallos que suelen resolverse solos. `Timeout` no esta: ya se ha esperado
+# LLM_TIMEOUT_SECONDS, y repetir haria esperar otro tanto.
+_PASAJEROS = (RateLimitError, ServiceUnavailableError, InternalServerError, APIConnectionError)
+# Solo estos cambian de proveedor. Cualquier otra excepcion es un error de este
+# programa: rotar lo disfrazaria de "fallaron todos los proveedores". `httpx` cubre
+# un corte de red a mitad de un streaming.
+_DEL_PROVEEDOR = (*LITELLM_EXCEPTION_TYPES, httpx.HTTPError)
+_ESPERAS_SEGUNDOS = (1.0, 2.0)
 
 
 class LLMServiceError(Exception):
@@ -74,6 +93,18 @@ def _proveedores_en_orden(settings: Settings, proveedor_preferido: str | None = 
     return [c for c in candidatos if c["api_key"]]
 
 
+def _con_reintentos(llamar: Callable[[], Any], call_logger: Any) -> Any:
+    """Repite un fallo pasajero con espera creciente antes de darlo por definitivo."""
+    for espera in _ESPERAS_SEGUNDOS:
+        try:
+            return llamar()
+        except _PASAJEROS as exc:
+            call_logger.warning("llm_call_retry", error_type=type(exc).__name__, espera_segundos=espera)
+            # Un poco de azar: si fallan varias peticiones a la vez, que no vuelvan todas juntas.
+            time.sleep(espera * random.uniform(1, 1.25))
+    return llamar()
+
+
 def _mensajes(system_prompt: str, transcripcion: str) -> list[dict]:
     return [
         {"role": "system", "content": system_prompt},
@@ -86,9 +117,9 @@ def generar_estimacion_completa(
 ) -> dict:
     """Pide una estimacion al LLM y espera la respuesta COMPLETA (sin streaming).
 
-    Recorre los proveedores disponibles en orden. Si el principal falla
-    por un motivo "temporal" (limite de peticiones, servidor caido,
-    timeout), prueba el siguiente. Si falla por clave invalida, NO prueba
+    Recorre los proveedores disponibles en orden. Un fallo pasajero se
+    repite con espera (ver _con_reintentos()); si persiste, o si el
+    proveedor falla por otro motivo, prueba el siguiente. Si falla por clave invalida, NO prueba
     otro proveedor: eso es un error de configuracion nuestro, no un
     problema del proveedor, y cambiar de proveedor no lo arreglaria (ver
     apunte de la leccion de abstraccion/fallback).
@@ -143,26 +174,22 @@ def generar_respuesta_chat(
 
         try:
             kwargs_extra = {"response_format": response_format} if response_format else {}
-            respuesta = litellm.completion(
-                model=proveedor["modelo"],
-                custom_llm_provider=proveedor["proveedor"],
-                api_key=proveedor["api_key"],
-                timeout=settings.LLM_TIMEOUT_SECONDS,
-                messages=mensajes,
-                max_tokens=max_tokens,
-                **kwargs_extra,
+            respuesta = _con_reintentos(
+                lambda: litellm.completion(
+                    model=proveedor["modelo"],
+                    custom_llm_provider=proveedor["proveedor"],
+                    api_key=proveedor["api_key"],
+                    timeout=settings.LLM_TIMEOUT_SECONDS,
+                    messages=mensajes,
+                    max_tokens=max_tokens,
+                    **kwargs_extra,
+                ),
+                call_logger,
             )
         except AuthenticationError as exc:
             call_logger.error("llm_call_failed", error_type="AuthenticationError", error_msg=str(exc))
             raise LLMServiceError(f"Clave de API invalida para {proveedor['proveedor']}: {exc}") from exc
-        except (RateLimitError, ServiceUnavailableError, Timeout) as exc:
-            latencia_ms = round((time.time() - inicio) * 1000, 1)
-            call_logger.warning(
-                "llm_call_failed_rotando", error_type=type(exc).__name__, error_msg=str(exc), latency_ms=latencia_ms
-            )
-            ultimo_error = exc
-            continue
-        except Exception as exc:  # noqa: BLE001 - lo convertimos todo a LLMServiceError mas abajo
+        except _DEL_PROVEEDOR as exc:
             latencia_ms = round((time.time() - inicio) * 1000, 1)
             call_logger.warning(
                 "llm_call_failed_rotando", error_type=type(exc).__name__, error_msg=str(exc), latency_ms=latencia_ms
@@ -244,14 +271,17 @@ def generar_estimacion_streaming(
             trozos_recibidos: list = []
 
             try:
-                stream = litellm.completion(
-                    model=proveedor["modelo"],
-                    custom_llm_provider=proveedor["proveedor"],
-                    api_key=proveedor["api_key"],
-                    timeout=settings.LLM_TIMEOUT_SECONDS,
-                    messages=_mensajes(system_prompt, transcripcion),
-                    max_tokens=max_tokens,
-                    stream=True,
+                stream = _con_reintentos(
+                    lambda: litellm.completion(
+                        model=proveedor["modelo"],
+                        custom_llm_provider=proveedor["proveedor"],
+                        api_key=proveedor["api_key"],
+                        timeout=settings.LLM_TIMEOUT_SECONDS,
+                        messages=_mensajes(system_prompt, transcripcion),
+                        max_tokens=max_tokens,
+                        stream=True,
+                    ),
+                    call_logger,
                 )
                 for trozo in stream:
                     trozos_recibidos.append(trozo)
@@ -261,7 +291,7 @@ def generar_estimacion_streaming(
             except AuthenticationError as exc:
                 call_logger.error("llm_call_failed", error_type="AuthenticationError", error_msg=str(exc))
                 raise LLMServiceError(f"Clave de API invalida para {proveedor['proveedor']}: {exc}") from exc
-            except Exception as exc:  # noqa: BLE001
+            except _DEL_PROVEEDOR as exc:
                 if trozos_recibidos:
                     # Ya habiamos empezado a mostrarle texto al usuario.
                     # Cambiar de proveedor a mitad de una respuesta visible

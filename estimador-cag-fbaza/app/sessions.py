@@ -188,11 +188,15 @@ class ConversationHistory(BaseModel):
     """
 
     turns: list[Message] = Field(default_factory=list)
+    turnos_descartados: int = 0
+    """Turnos que ya no se envian al modelo. La pantalla lo avisa: olvidar en silencio confunde al usuario."""
 
     def add_turn(self, user_content: str, assistant_content: str) -> None:
         self.turns.append(Message(role="user", content=user_content))
         self.turns.append(Message(role="assistant", content=assistant_content))
+        antes = len(self.turns)
         self._truncar()
+        self.turnos_descartados += (antes - len(self.turns)) // 2
 
     def _truncar(self) -> None:
         max_turnos = get_settings().MAX_CONVERSATION_TURNS
@@ -257,11 +261,8 @@ class Session(BaseModel):
     Politica 3) pero generate_session_estimation() se niega a seguir
     conversando en ella - ver SessionExpiredError mas abajo."""
     total_turns: int = 0
-    """Contador de turnos de PETICION UNICA conversacional (Sesion 6, evento
-    turn_observed), 1-based, que NO se resetea con la ventana deslizante -
-    a diferencia de `len(history.turns)`, que si se trunca. Solo lo
-    incrementa generate_session_estimation() (no generate_tiered_estimation()):
-    el stress test de la Sesion 6 solo ejercita /estimate, no /estimate-tiered."""
+    """Turnos completados (evento turn_observed), en cualquier vista. No se resetea con
+    la ventana deslizante, a diferencia de `len(history.turns)`."""
 
     versiones: list[Version] = Field(default_factory=list)
     """Historial de la estimacion (ver app/estimaciones.py). Solo lo usa la respuesta

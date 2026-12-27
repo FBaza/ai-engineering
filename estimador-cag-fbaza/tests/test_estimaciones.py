@@ -13,13 +13,17 @@ from app.estimaciones import (
     ActualizacionEstimacion,
     Tarea,
     Version,
+    ajustar_equipo,
     aplicar,
     datos_para_prompt,
     diferencias,
     esquema_actualizacion,
+    salida,
+    semanas,
 )
 from app.main import app
 from app.prompts.loader import render
+from app.schemas.estimation import OutputFormat
 from app.services import llm_wrapper
 from app.sessions import crear_sesion, obtener_sesion
 
@@ -34,7 +38,6 @@ def v1() -> Version:
             Tarea(id=2, name="Avisos por SMS", hours=36, cost_eur=1980, confidence_pct=80),
             Tarea(id=3, name="Importar Excel", hours=20, cost_eur=1100, confidence_pct=88),
         ],
-        duration_weeks_range=(6, 8),
         assumptions=["Un idioma"],
     )
 
@@ -86,11 +89,32 @@ def test_una_tarea_inexistente_se_rechaza_para_reintentar(v1: Version) -> None:
         esquema_actualizacion(v1)(answer="x", removed=[{"id": 99, "reason": "x"}])
 
 
+# --- Duracion (D-075)
+
+
+@pytest.mark.parametrize(
+    ("horas", "personas", "esperado"),
+    [(292, 2, (5, 5)), (900, 2, (13, 15)), (700, 2, (10, 11)), (292, 1, (9, 10)), (10, 3, (1, 1)), (0, 2, (0, 0))],
+)
+def test_S2_la_duracion_sale_de_las_horas_y_el_equipo(horas: float, personas: int, esperado: tuple[int, int]) -> None:
+    assert semanas(horas, personas) == esperado
+
+
+def test_S2_sin_equipo_se_calcula_con_dos_y_se_dice(v1: Version) -> None:
+    datos = salida([v1], "x", True, OutputFormat.PHASES_TABLE)
+    assert datos["duration_weeks_range"] == [2, 3]  # 128 h
+    assert any("2 personas" in s for s in datos["assumptions"]) and v1.assumptions == ["Un idioma"]
+    con_equipo, cambia = ajustar_equipo([v1], 2, "somos dos", es_nueva=False)
+    assert len(con_equipo) == 1 and not cambia  # la duracion es la misma: no es otra version
+    assert salida(con_equipo, "x", True, OutputFormat.PHASES_TABLE)["assumptions"] == ["Un idioma"]
+
+
 # --- Conversacion completa con LLM simulado
 
 
 class LLMSimulado:
-    def __init__(self, respuestas: list[dict]) -> None:
+    def __init__(self, respuestas: list[dict], equipos: list[int | None] | None = None) -> None:
+        self.equipos = equipos or []  # lo que la memoria extrae en cada turno
         self.respuestas = [json.dumps(r) for r in respuestas]
         self.prompts: list[str] = []
         self.revisor: list[str] = []
@@ -98,7 +122,7 @@ class LLMSimulado:
     def __call__(self, mensajes, max_tokens, proveedor_preferido=None, response_format=None) -> dict:
         inicio = mensajes[0]["content"]
         if "Mantienes la memoria" in inicio:
-            texto = json.dumps({"facts_added": ["Presupuesto: 50.000 EUR"]})
+            texto = json.dumps({"facts_added": ["Presupuesto: 50.000 EUR"], "assumed_team_size": self.equipos.pop(0) if self.equipos else None})
         elif "Eres un revisor" in inicio:
             self.revisor.append(inicio)
             texto = '{"issues": []}'
@@ -144,6 +168,19 @@ async def test_cambiar_y_luego_preguntar_por_el_cambio(monkeypatch: pytest.Monke
     assert salidas[2]["answer"] == "Por el pago online." and salidas[2]["changes"] == []
     assert "Pago: 0 -> 40 h (+40). Motivo registrado: Pides pago" in llm.prompts[2]
     assert len(obtener_sesion(sid).versiones) == 2
+
+
+@pytest.mark.asyncio
+async def test_S2_el_equipo_del_propio_mensaje_ya_cuenta_y_cambiarlo_solo_mueve_la_duracion(monkeypatch: pytest.MonkeyPatch) -> None:
+    grande = json.loads(json.dumps(PRIMERA))
+    grande["estimate"]["phases"][0]["hours"] = 420
+    llm = LLMSimulado([grande, {"answer": "Con 4 son 3 semanas."}, {"answer": "Porque si."}], equipos=[1, 4, None])
+    _sid, salidas = await _conversar(monkeypatch, llm, ["Una web, somos 1", "Ahora somos 4", "Por que?"])
+    assert [s["duration_weeks_range"] for s in salidas] == [[12, 14], [3, 4], [3, 4]]
+    assert [s["total_hours"] for s in salidas] == [420, 420, 420]
+    assert [s["estimate_changed"] for s in salidas] == [True, True, False]
+    assert not any("personas" in s for s in salidas[0]["assumptions"])
+    assert "personas x 35" in llm.prompts[0] and "3-4 semanas con 4 personas" in llm.prompts[2]
 
 
 @pytest.mark.asyncio

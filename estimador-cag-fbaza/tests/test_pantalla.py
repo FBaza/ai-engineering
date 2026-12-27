@@ -196,6 +196,21 @@ def test_un_fallo_se_explica_y_se_puede_reintentar_sin_reescribir(llm: LLMSimula
     assert len(at.metric) == 3
 
 
+def test_un_error_del_programa_se_dice_y_no_pierde_el_mensaje(llm: LLMSimulado) -> None:
+    llm.error = TypeError("detalle interno")
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    assert "error del programa" in at.error[0].value
+    assert "Un sistema de facturacion" in _todo(at) and "detalle interno" not in _todo(at)
+
+
+def test_M5_avisa_cuando_deja_de_recordar_los_primeros_mensajes(llm: LLMSimulado) -> None:
+    at = _enviar(_abrir(), "Un sistema de facturacion")
+    assert "ya no recuerda" not in _todo(at)
+    obtener_sesion(at.session_state["sesion_id"]).history.turnos_descartados = 1
+    at.run()
+    assert "ya no recuerda" in _todo(at)
+
+
 def test_respuesta_invalida_no_rompe_la_pantalla(llm: LLMSimulado) -> None:
     llm.respuesta = "esto no es json"
     at = _enviar(_abrir(), "Un sistema de facturacion")

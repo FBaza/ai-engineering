@@ -109,6 +109,10 @@ mensaje, aunque sea una pregunta, da una estimación nueva y completa, sin mostr
 Además, en «Explicado en texto» el total lo da el modelo, sin tareas con las que comprobarlo. v4 se
 puede probar en la pantalla con el **Modo técnico**.
 
+**Duración (v4)**: la calcula el código, no el modelo. Semanas = horas ÷ (personas × 35 horas útiles),
+redondeadas hacia arriba, con un margen de hasta el 10 %. Las personas salen de la ficha; si no constan,
+se usan 2 y se indica como supuesto. No se aplica al texto libre ni a las vistas por perfil.
+
 ## Requisitos
 
 - Python 3.11+

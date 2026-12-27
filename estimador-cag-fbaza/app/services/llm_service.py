@@ -21,6 +21,8 @@ import structlog
 
 from app.config import Settings, get_settings
 from app.estimaciones import (
+    REGLA_DURACION,
+    ajustar_equipo,
     aplicar,
     datos_para_prompt,
     esquema_actualizacion,
@@ -289,6 +291,31 @@ def _turno_usuario(request: EstimationRequest | TieredEstimationRequest) -> str:
     return f"{request.description}\n{request.attachments_text[:_ADJUNTOS_PARA_MEMORIA_CHARS]}"
 
 
+def _observar_turno(
+    session: Session, request: EstimationRequest | TieredEstimationRequest, metadatos: dict, info_memoria: dict
+) -> TurnObservation:
+    """Cuenta el turno y emite su unico resumen. Se llama al final: un turno fallido no cuenta."""
+    session.total_turns += 1
+    observacion = TurnObservation(
+        turn_index=session.total_turns,
+        session_id=session.session_id,
+        enriched_transcript_chars=len(request.description) + len(request.attachments_text),
+        attachments_total_chars=len(request.attachments_text),
+        messages_in_window=len(session.history.turns),
+        turns_forgotten=session.history.turnos_descartados,
+        tokens_in=metadatos["tokens_in"],
+        tokens_out=metadatos["tokens_out"],
+        cost_usd=metadatos["cost_usd"],
+        latency_ms=metadatos["latency_ms"],
+        total_cost_usd=(metadatos["cost_usd"] or 0.0) + info_memoria["cost_usd"],
+        total_latency_ms=(metadatos["latency_ms"] or 0.0) + info_memoria["latency_ms"],
+        memory_updated=info_memoria["ok"],
+        last_resolved_tier=session.tier.value,
+    )
+    logger.info("turn_observed", **observacion.model_dump())
+    return observacion
+
+
 def generate_session_estimation(
     session: Session,
     request: EstimationRequest,
@@ -351,6 +378,7 @@ def generate_session_estimation(
 
         schema_cls = None
         structured_output: dict | None = None
+        respuesta, hay_version_nueva = None, False
         con_versiones = validar_formato and existe("structured_output", "update.j2", prompt_version)
         if validar_formato:
             if not con_versiones:
@@ -365,13 +393,14 @@ def generate_session_estimation(
                 prompt_version,
                 output_format=request.output_format.value,
                 versiones=datos_para_prompt(session.versiones),
+                regla=REGLA_DURACION,
             )
             system_prompt = f"{system_prompt}\n\n{formato}"
 
         def registrar(texto_json: str) -> str:
             """Guarda la version nueva y resume el turno para el historial: la estimacion
             completa ya va en cada prompt, repetirla ahi solo gastaria tokens."""
-            nonlocal structured_output
+            nonlocal respuesta, hay_version_nueva
             respuesta = schema_cls.model_validate_json(texto_json)
             if session.versiones:
                 version = aplicar(session.versiones[-1], respuesta, request.description)
@@ -379,7 +408,7 @@ def generate_session_estimation(
                 version = primera_version(respuesta.estimate, request.description) if respuesta.estimate else None
             if version is not None:
                 session.versiones = [*session.versiones, version]
-            structured_output = salida(session.versiones, respuesta.answer, version is not None, request.output_format)
+            hay_version_nueva = version is not None
             if version is None:
                 return respuesta.answer
             tareas = "; ".join(t.name for t in version.tasks)
@@ -396,6 +425,12 @@ def generate_session_estimation(
             al_responder=registrar if con_versiones else None,
             prompt_version=prompt_version,
         )
+
+        if con_versiones:
+            session.versiones, cambia = ajustar_equipo(
+                session.versiones, session.metadata_activa().assumed_team_size, request.description, hay_version_nueva
+            )
+            structured_output = salida(session.versiones, respuesta.answer, cambia, request.output_format)
 
         if validar_formato and not con_versiones:
             structured_output = schema_cls.model_validate_json(texto_final).model_dump()
@@ -418,23 +453,7 @@ def generate_session_estimation(
             llm_extractor=session.project_metadata_llm.resumen_sin_pii(),
         )
 
-        session.total_turns += 1  # tras el exito: un turno fallido no cuenta
-        observacion = TurnObservation(
-            turn_index=session.total_turns,
-            session_id=session.session_id,
-            enriched_transcript_chars=len(request.description) + len(request.attachments_text),
-            attachments_total_chars=len(request.attachments_text),
-            messages_in_window=len(session.history.turns),
-            tokens_in=metadatos["tokens_in"],
-            tokens_out=metadatos["tokens_out"],
-            cost_usd=metadatos["cost_usd"],
-            latency_ms=metadatos["latency_ms"],
-            total_cost_usd=(metadatos["cost_usd"] or 0.0) + info_memoria["cost_usd"],
-            total_latency_ms=(metadatos["latency_ms"] or 0.0) + info_memoria["latency_ms"],
-            memory_updated=info_memoria["ok"],
-            last_resolved_tier=session.tier.value,
-        )
-        logger.info("turn_observed", **observacion.model_dump())
+        observacion = _observar_turno(session, request, metadatos, info_memoria)
 
         return {
             "text": texto_mostrado,
@@ -496,7 +515,7 @@ def generate_tiered_estimation(
             versiones=datos_para_prompt(session.versiones),
         )
 
-        texto_final, metadatos, acb_trace, _ = _generar_turno_conversacional(
+        texto_final, metadatos, acb_trace, info_memoria = _generar_turno_conversacional(
             session,
             system_prompt,
             user_prompt,
@@ -514,6 +533,7 @@ def generate_tiered_estimation(
             actor_critic_boss=apply_actor_critic_boss,
             accepted_by=acb_trace.accepted_by if acb_trace else "single_call_validado",
         )
+        observacion = _observar_turno(session, request, metadatos, info_memoria)
 
         return {
             "tier": tier,
@@ -530,6 +550,7 @@ def generate_tiered_estimation(
             "latency_ms": metadatos["latency_ms"],
             "fallback_used": metadatos["fallback_used"],
             "cache_hit": False,
+            "observation": observacion,
             "actor_critic_boss": acb_trace,
         }
 

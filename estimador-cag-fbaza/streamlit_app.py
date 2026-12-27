@@ -8,6 +8,7 @@ de memorias) solo aparece con el "Modo tecnico" encendido.
 """
 
 import asyncio
+import traceback
 from datetime import datetime
 from typing import Any
 
@@ -15,7 +16,7 @@ import streamlit as st
 
 from app.config import get_settings
 from app.estimaciones import Version
-from app.logging_config import configure_logging
+from app.logging_config import configure_logging, get_logger
 from app.prompts.loader import render, versiones_disponibles
 from app.schemas.estimation import ConversationTurnRequest, DetailLevel, OutputFormat, ProjectType, ReferenceProject
 from app.schemas.tier import Tier, TieredEstimationRequest
@@ -29,6 +30,7 @@ from app.services.llm_service import (
 from app.sessions import ProjectMetadata, Session, SessionBusyError, SessionExpiredError, crear_sesion, obtener_sesion
 
 configure_logging()
+logger = get_logger(componente="pantalla")
 st.set_page_config(page_title="Estimador de software", page_icon="🧮", layout="wide")
 
 TIPOS = {
@@ -133,7 +135,7 @@ def pintar_cambios(datos: dict) -> None:
     elif datos["total_cost_eur"] != datos["previous_total_cost_eur"]:
         st.caption("Las horas son las mismas; cambia la tarifa.")
     else:
-        st.caption("Cambian la duración, los supuestos o los extras, no las horas.")
+        st.caption("Cambian el equipo, la duración, los supuestos o los extras, no las horas.")
 
 
 def pintar_formato(datos: dict) -> None:
@@ -301,6 +303,11 @@ def enviar(peticion: dict) -> None:
         return fallo("No se ha podido contactar con el servicio de IA.", str(exc))
     except ValueError as exc:
         return fallo("La respuesta llegó en un formato incorrecto y se ha descartado.", str(exc))
+    except Exception as exc:  # noqa: BLE001 - un error propio: se dice como tal y no se pierde el mensaje
+        # Donde fallo, sin el mensaje de la excepcion: puede llevar datos del usuario.
+        ultimo = traceback.extract_tb(exc.__traceback__)[-1]
+        logger.error("error_interno", error_type=type(exc).__name__, donde=f"{ultimo.name}:{ultimo.lineno}")
+        return fallo("Ha fallado el estimador, no el servicio de IA. Si se repite, es un error del programa.", repr(exc))
 
     avisos = []
     if bloque.recortado:
@@ -563,6 +570,8 @@ with columna_ficha:
         else:
             if not sesion_actual.memoria_llm_al_dia:
                 st.warning("No se pudo actualizar la ficha con tu último mensaje. Revisa si falta algo.")
+            if sesion_actual.history.turnos_descartados:
+                st.info("La conversación es larga: el estimador ya no recuerda los primeros mensajes. Comprueba que lo importante esté en esta ficha.")
             pintar_ficha(sesion_actual.project_metadata_llm)
             if st.button("✏️ Corregir ficha", disabled=sesion_actual.archivada):
                 estado.editando = True

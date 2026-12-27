@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.schemas.actor_critic_boss import ActorCriticBossTrace
-from app.schemas.estimation import ProjectType, ReferenceProject
+from app.schemas.estimation import ProjectType, ReferenceProject, TurnObservation
 
 
 class Tier(str, Enum):
@@ -141,3 +141,4 @@ class TieredEstimationResponse(BaseModel):
         None, description="Presente solo si se pidio apply_actor_critic_boss=True"
     )
     attachments_truncated: bool = False
+    observation: TurnObservation | None = None

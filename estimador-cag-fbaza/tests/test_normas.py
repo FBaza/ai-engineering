@@ -13,7 +13,7 @@ from pathlib import Path
 
 import jinja2
 import pytest
-from litellm.exceptions import AuthenticationError
+from litellm.exceptions import AuthenticationError, RateLimitError, Timeout
 from pydantic import ValidationError
 
 from app.config import Settings, get_settings
@@ -412,6 +412,77 @@ def test_O2_O7_una_clave_invalida_no_cambia_de_proveedor_y_queda_registrada(monk
     assert len(usados) == 1
     registrado = capsys.readouterr().out
     assert "llm_call_started" in registrado and "llm_call_failed" in registrado
+
+
+class Proveedores:
+    """Sustituye a litellm: lanza los errores dados, en orden, y despues responde."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, errores: list[Exception]) -> None:
+        import litellm
+
+        self.errores, self.usados, self.esperas = errores, [], []
+        ajustes = get_settings().model_copy(update={"LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "falsa", "OPENAI_API_KEY": "falsa"})
+        monkeypatch.setattr(llm_wrapper, "get_settings", lambda: ajustes)
+        monkeypatch.setattr(litellm, "completion", self)
+        monkeypatch.setattr(llm_wrapper.time, "sleep", self.esperas.append)
+
+    def __call__(self, **kwargs):
+        from litellm import ModelResponse
+        from litellm.types.utils import Delta, ModelResponseStream, StreamingChoices
+
+        self.usados.append(kwargs["custom_llm_provider"])
+        if self.errores:
+            raise self.errores.pop(0)
+        if kwargs.get("stream"):
+            return iter([ModelResponseStream(choices=[StreamingChoices(delta=Delta(content="ok"), finish_reason="stop")])])
+        return ModelResponse(choices=[{"message": {"content": "ok"}, "finish_reason": "stop"}], usage={"prompt_tokens": 1, "completion_tokens": 1})
+
+
+def _limite() -> RateLimitError:
+    return RateLimitError("limite", llm_provider="x", model="x")
+
+
+def _llamar(streaming: bool) -> str:
+    if streaming:
+        return "".join(llm_wrapper.generar_estimacion_streaming("s", "u", 10)[0])
+    return llm_wrapper.generar_respuesta_chat([{"role": "user", "content": "x"}], 10)["estimation"]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_O3_un_fallo_pasajero_se_repite_con_espera_creciente(monkeypatch: pytest.MonkeyPatch, streaming: bool) -> None:
+    llm = Proveedores(monkeypatch, [_limite(), _limite()])
+    assert _llamar(streaming) == "ok"
+    assert llm.usados == ["anthropic"] * 3
+    assert len(llm.esperas) == 2 and llm.esperas[0] < llm.esperas[1]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_O3_si_persiste_cambia_de_proveedor_y_un_timeout_no_se_repite(monkeypatch: pytest.MonkeyPatch, streaming: bool) -> None:
+    llm = Proveedores(monkeypatch, [_limite() for _ in range(3)])
+    assert _llamar(streaming) == "ok"
+    assert llm.usados == ["anthropic"] * 3 + ["openai"]
+    llm = Proveedores(monkeypatch, [Timeout("lento", llm_provider="x", model="x")])
+    assert _llamar(streaming) == "ok"
+    assert llm.usados == ["anthropic", "openai"] and not llm.esperas
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_O2_un_error_propio_no_se_disfraza_de_fallo_del_proveedor(monkeypatch: pytest.MonkeyPatch, streaming: bool) -> None:
+    llm = Proveedores(monkeypatch, [TypeError("error nuestro")])
+    with pytest.raises(TypeError):
+        _llamar(streaming)
+    assert llm.usados == ["anthropic"]
+
+
+def test_O8_las_vistas_por_perfil_tambien_dejan_un_unico_resumen(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    monkeypatch.setattr(llm_wrapper, "generar_respuesta_chat", LLMSimulado([json.dumps(POR_PERFIL[Tier.PM])]))
+    sesion = crear_sesion(tier=Tier.PM)
+    capsys.readouterr()
+    peticion = TieredEstimationRequest(description="Una web", project_type="web_saas")
+    observacion = llm_service.generate_tiered_estimation(sesion, peticion)["observation"]
+    assert capsys.readouterr().out.count("turn_observed") == 1
+    assert (observacion.turn_index, observacion.last_resolved_tier) == (1, "pm")
+    assert observacion.total_cost_usd == pytest.approx(0.02)  # incluye la llamada de memoria
 
 
 def test_O4_la_clave_de_cache_cambia_con_todo_lo_que_influye(monkeypatch: pytest.MonkeyPatch) -> None:

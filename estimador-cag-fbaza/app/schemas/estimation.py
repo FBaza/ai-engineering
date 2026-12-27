@@ -94,6 +94,7 @@ class TurnObservation(BaseModel):
     enriched_transcript_chars: int = Field(..., description="len(transcript + adjuntos concatenados) = len(request.description)")
     attachments_total_chars: int = Field(0, description="0 si no hay adjuntos en este turno")
     messages_in_window: int = Field(..., description="len(history.turns) TRAS la compresion de la ventana deslizante")
+    turns_forgotten: int = Field(0, description="Turnos antiguos de la sesion que ya no se envian al modelo")
     anchors_count: int = Field(0, description="Siempre 0: esta arquitectura no implementa anclas (D-046)")
     summary_chars: int = Field(0, description="Siempre 0: esta arquitectura no implementa resumen acumulativo (D-046)")
     tokens_in: int | None = None

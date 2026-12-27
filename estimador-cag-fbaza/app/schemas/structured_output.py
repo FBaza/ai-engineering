@@ -15,12 +15,17 @@ class ResumenEstimacion(BaseModel):
 
     total_hours: float = Field(..., ge=0)
     total_cost_eur: float = Field(..., ge=0)
-    duration_weeks_range: tuple[float, float]
     assumptions: list[str] = Field(..., description="Lo que el modelo supone y el usuario no ha confirmado")
     optional_extras: list[Extra] = Field(default_factory=list, description="Recomendado pero no pedido: no suma en el total")
 
+
+class DuracionDelModelo(BaseModel):
+    """Solo hasta v3. Desde v4 la duracion la calcula app/estimaciones.py (D-075)."""
+
+    duration_weeks_range: tuple[float, float]
+
     @model_validator(mode="after")
-    def _duracion_en_orden(self) -> "ResumenEstimacion":
+    def _duracion_en_orden(self) -> "DuracionDelModelo":
         self.duration_weeks_range = (min(self.duration_weeks_range), max(self.duration_weeks_range))
         return self
 
@@ -74,7 +79,15 @@ OUTPUT_FORMAT_SCHEMAS: dict[OutputFormat, type[BaseModel]] = {
 }
 
 
-class NarrativaSinTareas(ResumenEstimacion):
+class PhasesTableConDuracion(PhasesTableEstimate, DuracionDelModelo):
+    pass
+
+
+class LineItemsConDuracion(LineItemsEstimate, DuracionDelModelo):
+    pass
+
+
+class NarrativaSinTareas(ResumenEstimacion, DuracionDelModelo):
     """La narrativa hasta v3: el total no se puede comprobar porque no lleva tareas."""
 
     text: str = Field(..., min_length=1)
@@ -82,7 +95,11 @@ class NarrativaSinTareas(ResumenEstimacion):
 
 def esquema_estimacion_completa(output_format: OutputFormat) -> type[BaseModel]:
     """Lo que piden v1, v2 y v3 en cada turno."""
-    return NarrativaSinTareas if output_format is OutputFormat.NARRATIVE else OUTPUT_FORMAT_SCHEMAS[output_format]
+    return {
+        OutputFormat.PHASES_TABLE: PhasesTableConDuracion,
+        OutputFormat.LINE_ITEMS: LineItemsConDuracion,
+        OutputFormat.NARRATIVE: NarrativaSinTareas,
+    }[output_format]
 
 
 def esquema_primer_turno(output_format: OutputFormat) -> type[BaseModel]:

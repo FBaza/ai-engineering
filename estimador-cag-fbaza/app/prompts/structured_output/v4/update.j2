@@ -10,7 +10,9 @@ Ya existe una estimacion. NO la rehagas: responde al ultimo mensaje e indica sol
 - Una pregunta no cambia nada: deja las tres listas vacias.
 - Un cambio de presupuesto o de plazo no cambia el trabajo necesario: no toques las horas. En answer, di si la estimacion cabe en lo nuevo.
 - Lo que recomiendes sin que lo haya pedido va en optional_extras, nunca en added.
-- hourly_rate_eur: solo si el usuario da otra tarifa. duration_weeks_range: solo si cambia la duracion. assumptions y optional_extras: la lista completa actualizada si cambian. En los demas casos, null.
+- {% include "duration_rule.j2" %}
+
+- hourly_rate_eur: solo si el usuario da otra tarifa. assumptions y optional_extras: la lista completa actualizada si cambian. En los demas casos, null.
 {% if output_format == "narrative" %}
 - text: la explicacion en texto corrido de la estimacion resultante, sin cifras de horas ni costes (se muestran aparte), o null si no cambia nada.
 {% else %}
@@ -20,5 +22,5 @@ Ya existe una estimacion. NO la rehagas: responde al ultimo mensaje e indica sol
 
 <output_schema>
 Devuelve EXCLUSIVAMENTE un JSON valido con este formato exacto, sin texto adicional antes ni despues:
-{"answer": string, "changed": [{"id": integer, "name": string o null, "hours": number, "reason": string}], "added": [{"name": string, "hours": number, "confidence_pct": number, "reason": string}], "removed": [{"id": integer, "reason": string}], "hourly_rate_eur": number o null, "duration_weeks_range": [number, number] o null, "assumptions": [string] o null, "optional_extras": [{"name": string, "hours": number}] o null, "text": string o null}
+{"answer": string, "changed": [{"id": integer, "name": string o null, "hours": number, "reason": string}], "added": [{"name": string, "hours": number, "confidence_pct": number, "reason": string}], "removed": [{"id": integer, "reason": string}], "hourly_rate_eur": number o null, "assumptions": [string] o null, "optional_extras": [{"name": string, "hours": number}] o null, "text": string o null}
 </output_schema>

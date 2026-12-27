@@ -92,6 +92,14 @@ def test_historial_acotado_en_tokens_y_conserva_el_ultimo_turno() -> None:
     assert historial.turns[0].content == "gigante"
 
 
+@pytest.mark.asyncio
+async def test_M5_se_cuentan_los_turnos_que_ya_no_recibe_el_modelo(llm: LLMSimulado) -> None:
+    async with _cliente() as c:
+        url = await _url(c)
+        olvidados = [(await c.post(url, data=DATOS)).json()["observation"]["turns_forgotten"] for _ in range(8)]
+    assert olvidados == [0] * 6 + [1, 2]
+
+
 # --- Memoria
 
 
@@ -315,10 +323,11 @@ def test_todas_las_versiones_de_prompt_incluyen_los_adjuntos(version: str) -> No
 
 
 def test_los_totales_los_suma_el_codigo_y_la_duracion_va_en_orden() -> None:
-    from app.schemas.structured_output import PhasesTableEstimate
+    from app.schemas.estimation import OutputFormat
+    from app.schemas.structured_output import esquema_estimacion_completa
 
     fase = {"name": "API", "hours": 10, "cost_eur": 550, "confidence_pct": 80}
-    estimacion = PhasesTableEstimate(
+    estimacion = esquema_estimacion_completa(OutputFormat.PHASES_TABLE)(
         phases=[fase, fase], total_hours=999, total_cost_eur=1, duration_weeks_range=(5, 3), assumptions=[]
     )
     assert (estimacion.total_hours, estimacion.total_cost_eur) == (20, 1100)

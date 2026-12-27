@@ -43,14 +43,14 @@ Borrador del 26/12/2026.
 | M2 | El system prompt está siempre presente y el historial no crece sin control. | Prueba: 20 turnos seguidos. |
 | M3 | Los datos vacíos de la memoria no aparecen en el prompt. | Prueba sobre todas las versiones. |
 | M4 | Lo guardado se conserva salvo que el usuario lo corrija. | Prueba: correcciones y tecnologías descartadas. |
-| M5 | El olvido sigue reglas explícitas y se avisa al usuario. | Prueba: caducidad de sesión. El aviso, a mano. |
+| M5 | El olvido sigue reglas explícitas y se avisa al usuario. | Prueba: caducidad de sesión y aviso al descartar turnos. |
 
 ## 4. Salida estructurada y cuentas
 
 | Id | Norma | Cómo se comprueba |
 |---|---|---|
 | S1 | La salida cumple un esquema estricto y se comprueba el contrato, no el modelo. | Prueba: respuestas inválidas se reintentan o se rechazan. |
-| S2 | Las cuentas las hace el código. | Prueba: los totales se recalculan. |
+| S2 | Las cuentas las hace el código. | Prueba: los totales se recalculan y, desde v4, la duración sale de las horas y el equipo. |
 | S3 | Cada perfil cambia la estructura de la salida, no solo el tono. | Prueba: tres esquemas con campos distintos. |
 | S4 | El perfil no lo elige libremente el cliente. | Sin prueba: exige usuarios identificados. |
 | S5 | Una respuesta cortada se detecta antes de darla por buena. | Prueba: una respuesta cortada se marca y no se guarda en caché. |
@@ -62,12 +62,12 @@ Borrador del 26/12/2026.
 |---|---|---|
 | O1 | El resto del código no sabe qué proveedor responde. | Prueba: solo el envoltorio importa `litellm` para llamar. |
 | O2 | Solo se cambia de proveedor ante fallos que eso arregla. | Prueba: una clave inválida no salta al otro proveedor. |
-| O3 | Reintento con espera creciente ante fallos pasajeros. | Sin prueba: falta la función. |
+| O3 | Reintento con espera creciente ante fallos pasajeros. | Prueba: dos repeticiones con espera antes de cambiar de proveedor. |
 | O4 | La clave de caché incluye todo lo que influye en la respuesta. | Prueba: cambiar mensaje, modelo, instrucciones o longitud cambia la clave. |
 | O5 | Las conversaciones no se guardan en la caché de respuestas. | Prueba: un turno de sesión no toca la caché. |
 | O6 | Cada petición lleva un identificador único en todos sus registros. | Prueba: el identificador de la respuesta aparece en el log. |
 | O7 | Se registra inicio, fin y error de cada llamada, con su coste real. | Prueba: eventos `llm_call_started`, `llm_call_completed` y `llm_call_failed`. |
-| O8 | Un único evento resume cada turno. | Prueba: un `turn_observed` por turno. |
+| O8 | Un único evento resume cada turno. | Prueba: un `turn_observed` por turno, también en las vistas por perfil. |
 | O9 | Temperatura baja en tareas de producción. | Sin prueba: depende de una decisión tuya. |
 
 ## 6. Estructura del servicio y claves
