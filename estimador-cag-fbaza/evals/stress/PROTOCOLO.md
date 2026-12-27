@@ -19,7 +19,7 @@ Escrito el 25/12/2026 y actualizado el 27/12/2026, antes de medir, para no ajust
 
 - `results.csv` no incluye la llamada de memoria. Para compararlo se usa la columna `cost_usd` (llamada principal) en las dos versiones; el coste total solo se compara con el piloto.
 - La versión 1 tiene una sola repetición con memoria LLM. Si la versión 2 no queda claramente fuera de ese valor, se repite la versión 1 antes de concluir nada.
-- La versión 2 usa el prompt `v4` **si antes supera la prueba de calidad**. Si no la supera, se decide qué versión se mide y se anota aquí antes de ejecutar.
+- La versión 2 usa el prompt `v4`, **aunque no ha superado la prueba de calidad**. Ver «Por qué v4 sin aprobar».
 - Los mensajes son los mismos en las dos versiones. En `scenarios.py` solo cambiaron las comprobaciones de memoria.
 - La conversación en el formato de la pantalla no tiene equivalente en la versión 1: describe la versión 2, no la compara.
 
@@ -62,6 +62,22 @@ Se ejecuta en el mismo proceso, como la versión 1. El modo servidor (`--http`) 
 - **La v4 añade la regla de la duración** a las instrucciones, lo que alarga un poco cada mensaje.
 - **La conversación de la pantalla se hace una sola vez**: es un indicio.
 
+## Por qué v4 sin aprobar
+
+El 27/12/2026, antes de ejecutar este test, se midió la calidad de v4. El mínimo eran 21 de 22 casos, lo que obtuvo v1, y no perder ninguno de los que v1 pasaba.
+
+| Medición | Commit | 22 casos | 10 conversaciones |
+|---|---|---|---|
+| 1 | `7c73d1e` | 15 | No cumple |
+| 2 | `3d330b4`, la que se somete a este test | 16 (18 con el criterio nuevo) | No cumple |
+| 3 | `f590e36`, descartada | 11 con el criterio nuevo | No se repitieron |
+| 4 | `cdc0578`, descartada | Se paró antes de terminar, sin resultado | No se repitieron |
+
+- **Criterio nuevo**: en un encargo vago, contradictorio o imposible, preguntar en vez de dar una cifra es un acierto. Lo fijó el autor del proyecto después de ver las dos primeras mediciones y antes de la tercera.
+- **Mediciones 3 y 4**: se intentó que el estimador siguiera una regla explícita sobre cuándo preguntar. La primera redacción hacía que preguntara casi siempre. La segunda se descartó sin conocer su nota, porque el autor prefirió el comportamiento anterior, en el que decide el modelo. El código se devolvió al de la medición 2.
+- **Regla inicial**: si v4 no aprobaba, se usaba v3. Se cambió después de ver los resultados, porque v3 rehace la estimación en cada mensaje y nunca se ha medido, y el objetivo de la versión 2 es que la estimación no cambie sola.
+- **Consecuencia**: el criterio de calidad de la tabla **no se cumple**, y así debe constar en el informe. Este test mide coste, latencia y memoria, no si las estimaciones son acertadas.
+
 ## Cambios del 27/12/2026
 
-Del prompt v3 al v4, condicionado a la prueba de calidad; conversación en el formato de la pantalla con su criterio de coherencia; comandos, topes y límites. Los demás criterios no se han tocado.
+Del prompt v3 al v4, primero condicionado a la prueba de calidad y después sin esa condición; conversación en el formato de la pantalla con su criterio de coherencia; comandos, topes y límites. Los demás criterios de este test no se han tocado.

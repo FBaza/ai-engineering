@@ -1,11 +1,11 @@
 <output_schema>
 Devuelve EXCLUSIVAMENTE un JSON válido con este formato exacto, sin texto adicional antes ni después:
 {% if output_format == "phases_table" %}
-{"brief": "clear"|"unknown"|"contradictory"|"none", "estimate": {"phases": [{"name": string, "hours": number, "cost_eur": number, "confidence_pct": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null, "answer": string}
+{"estimate": {"phases": [{"name": string, "hours": number, "cost_eur": number, "confidence_pct": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null, "answer": string}
 {% elif output_format == "line_items" %}
-{"brief": "clear"|"unknown"|"contradictory"|"none", "estimate": {"items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null, "answer": string}
+{"estimate": {"items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null, "answer": string}
 {% elif output_format == "narrative" %}
-{"brief": "clear"|"unknown"|"contradictory"|"none", "estimate": {"text": string, "items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null, "answer": string}
+{"estimate": {"text": string, "items": [{"name": string, "hours": number, "cost_eur": number}], "total_hours": number, "total_cost_eur": number, "assumptions": [string], "optional_extras": [{"name": string, "hours": number}]} o null, "answer": string}
 {% endif %}
 {% include "first_turn_rules.j2" %}
 
