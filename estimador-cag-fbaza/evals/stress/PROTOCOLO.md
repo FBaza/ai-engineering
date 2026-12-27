@@ -58,7 +58,7 @@ Se ejecuta en el mismo proceso, como la versión 1. El modo servidor (`--http`) 
 
 ## Límites conocidos antes de medir
 
-- **Prueba previa ya vista**: `results_v2_llm_1.csv` (`contradiction` × 1, prompt v3, 26/12). Su turno 20 costó 1,52 veces el primero, así que ya se sabe que el criterio de coste está al límite. No se cambia por eso.
+- **Prueba previa ya vista**: `results_v2_llm_1.csv` (`contradiction` × 1, prompt v3, 25/12). Su turno 20 costó 1,52 veces el primero contando todas las llamadas, que es lo que mira el criterio, y 1,62 sin la de memoria, así que ya se sabe que el criterio de coste está al límite. No se cambia por eso.
 - **La v4 añade la regla de la duración** a las instrucciones, lo que alarga un poco cada mensaje.
 - **La conversación de la pantalla se hace una sola vez**: es un indicio.
 
