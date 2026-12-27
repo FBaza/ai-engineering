@@ -7,7 +7,7 @@
 Medimos el programa, lo mejoramos y lo volvimos a medir con los mismos mensajes. Ahora:
 
 - **Es más rápido, más barato y recuerda mejor.** Los datos lo muestran con claridad.
-- **Acepta documentos**, que antes lo rompían.
+- **Acepta documentos**, que antes lo rompían, y usa lo que lee. Pero lo olvida pronto.
 - **No calcula mejor las horas.** En la prueba de calidad aprueba menos casos que antes.
 
 La frase justa es esta: *aguanta mucho mejor las conversaciones largas, pero su puntería con los proyectos grandes sigue pendiente*.
@@ -35,6 +35,8 @@ Texto normal y memoria sencilla en los dos casos.
 | | `pivot` | × 2,7 | × 1,5 | Crece menos |
 | | `contradiction` | × 3,3 | × 1,3 | Crece menos |
 | Documentos que responden | 5, 20, 50 y 100 KB | 0 de 4 tamaños | 4 de 4 tamaños | Arreglado |
+| Datos del documento que usa al contestar | 5, 20 y 100 KB | Ninguno: fallaba | 21 de los 21 que lee | Arreglado |
+| Datos que recuerda dos mensajes después | 5, 20 y 100 KB | Ninguno: fallaba | 12 de 21 | **Pendiente** |
 
 **¿Puede ser casualidad?** El programa antiguo se midió tres veces. En las tres conversaciones, el resultado nuevo es mejor que la **mejor** de esas tres veces, tanto en tiempo como en coste. Eso hace muy difícil que sea suerte, aunque de `growing` y `pivot` solo hay una medición nueva.
 
@@ -88,7 +90,9 @@ Entonces, ¿por qué la usamos en el segundo test? Porque es la única que manti
 El primer informe decía dos cosas, y ahora las hemos podido comprobar:
 
 1. **«Las conversaciones largas se arreglan sin RAG».** Confirmado: con límites mejores, el tiempo y el coste casi dejan de crecer.
-2. **«Los documentos grandes sí lo necesitan».** También se mantiene: del PDF de 100 KB solo se lee una quinta parte, y aun así ese mensaje cuesta 5,5 veces más que uno sin documento.
+2. **«Los documentos grandes sí lo necesitan».** Confirmado con datos. Del PDF de 100 KB solo se lee una quinta parte, así que no ve lo que hay en medio ni al final. Aun así, ese mensaje cuesta 5,5 veces más que uno sin documento. Y dos mensajes después ya ha olvidado casi la mitad de lo que leyó.
+
+RAG ataca los tres problemas a la vez: guarda el documento entero, busca solo el trozo que responde a la pregunta y puede volver a buscarlo en cualquier mensaje. Las [pistas escondidas](01-segundo-stress-test.md#usa-de-verdad-lo-que-lee) sirven para comprobarlo: con RAG deberían aparecer todas.
 
 ## Qué haríamos ahora
 

@@ -24,7 +24,7 @@ Las mejoras 3, 4 y 5 solo actúan con la **versión 4** de las instrucciones, qu
 
 **Término técnico:** presupuesto de contexto (`MAX_HISTORY_TOKENS` y `MAX_ATTACHMENT_CHARS` en [`app/config.py`](../../../app/config.py)). Las entradas no válidas devuelven un error claro (422) en vez de romper el servidor (500).
 
-**Cómo sabemos que funciona.** Los cinco tamaños de documento responden y el coste crece mucho menos.
+**Cómo sabemos que funciona.** Los cinco tamaños de documento responden, el coste crece mucho menos y el programa usa todos los datos que lee (21 de 21). Lo que falta es que no los olvide: dos mensajes después recuerda 12.
 
 ## 3. Cambios que se pueden seguir
 
@@ -108,5 +108,6 @@ Para no olvidarlos, los escribimos como una lista de 56 normas en [`NORMAS.md`](
 - **La puntería en proyectos grandes.** Es lo primero que mejoraríamos.
 - **Aprobar la prueba de calidad.** La versión 4 es la que viene puesta y se quedó en 16 de los 21 casos que pedíamos. Las versiones 2 y 3 no se han medido.
 - **Preguntar siempre que haga falta.** Ante un encargo vago, el programa unas veces pregunta y otras da una cifra. Probamos una regla más estricta, no mejoró la nota y la retiramos.
+- **Recordar los documentos.** Pasados dos mensajes, solo recuerda lo que estaba al principio, y a veces dice que el dato no estaba.
 - **Filtros de entrada (*guardrails*).** Todavía no detecta mensajes malintencionados ni datos personales.
 - **Repasar las normas pendientes.** `NORMAS.md` es un borrador y no se cumplen todas.

@@ -20,7 +20,7 @@ Arreglamos esos problemas y repetimos el examen con las mismas preguntas. Es lo 
 | Repeticiones | 3 de cada conversación | 1 de cada una y 3 más de `contradiction` |
 | Conversación en el formato de la pantalla | No se midió | 1 de 20 mensajes |
 
-Se repitió menos para gastar menos: el segundo test costó 1,31 $. Por eso, donde solo hay una repetición, el resultado es una **pista**, no una prueba definitiva.
+Se repitió menos para gastar menos: el segundo test costó 1,31 $, y la prueba de las pistas, 0,41 $ más. Por eso, donde solo hay una repetición, el resultado es una **pista**, no una prueba definitiva.
 
 Las tres repeticiones extra de `contradiction` son necesarias porque el programa toma dos cuadernos de notas a la vez:
 
@@ -94,6 +94,34 @@ La sencilla solo reconoce lo que está en su lista de palabras. Por eso la que v
 
 El programa lee como mucho unos 60.000 caracteres y avisa de que ha cortado el resto. Del PDF más grande, que tiene 288.148, solo lee uno de cada cinco. Ya no se rompe, pero **sigue haciendo falta RAG** para los documentos largos.
 
+### ¿Usa de verdad lo que lee?
+
+Los PDF de arriba son texto de relleno. Sirven para medir el tiempo y el coste, pero no para saber si el programa entiende el documento. Así que hicimos una prueba más: escondimos datos en los PDF, como quien esconde tres pistas en un libro. **Una al principio, otra en medio y otra al final.**
+
+Cada pista decía con qué programa hay que conectarse y qué versión usa el cliente. Preguntamos dos veces:
+
+1. **Con el documento delante:** «¿con qué programas hay que conectarse?».
+2. **Dos mensajes después:** «¿qué versión de cada programa usa el cliente?».
+
+Lo repetimos tres veces con cada tamaño. En la tabla, «9 de 9» son 3 pistas × 3 repeticiones:
+
+| PDF | Pistas que llega a leer | Las usa con el documento delante | Las recuerda dos mensajes después |
+|---|---|---|---|
+| 5 KB | 9 de 9 | 9 de 9 | 6 de 9: olvida la del final |
+| 20 KB | 9 de 9 | 9 de 9 | 3 de 9: solo recuerda la del principio |
+| 100 KB | **3 de 9:** solo la del principio | 3 de 3 | 3 de 3 |
+| **Total** | 21 de 27 | **21 de 21 (100 %)** ✅ | **12 de 21 (57 %)** ❌ |
+
+Antes de medir pedimos un 90 % en las dos últimas columnas. Cumple la primera y no la segunda, y así lo esperábamos.
+
+**¿Por qué lo olvida?** Un documento ocupa mucho, así que el programa lo quita pronto de la conversación. Solo quedan las notas de la memoria, y esas notas se toman de los primeros 6.000 caracteres. Es como estudiar un libro y tomar apuntes solo del primer capítulo.
+
+**Lo bueno:** cuando no recuerda una versión, no se la inventa. Lo dice y pregunta.
+
+**Lo malo:** a veces echa la culpa al documento. Dice que el dato «no consta en la especificación», cuando sí estaba y lo ha olvidado. En dos respuestas llegó a decir que un programa del documento era una suposición suya. Eso es **fallar en silencio**: quien lo lee se lo puede creer.
+
+**Y otro aviso que falta:** con el PDF de 100 KB, la pantalla avisa de que está cortado. Pero la respuesta del modelo no lo dejó claro ninguna de las tres veces, aunque se lo pedimos en las instrucciones.
+
 ### La pantalla: coherente, pero más lenta
 
 Las pruebas anteriores piden la respuesta en texto normal. La pantalla del programa pide algo más difícil: una tabla ordenada de tareas (*structured output*). Por eso repetimos `contradiction` en ese formato.
@@ -107,11 +135,12 @@ Esta conversación no se midió en el primer test, así que no podemos decir si 
 ## Lo que este test no demuestra
 
 - **No dice si las estimaciones aciertan.** Eso lo mira la prueba de los 22 casos, que está en la [comparación](02-comparacion.md).
+- **La prueba de las pistas es sencilla.** Son datos claros en un texto de relleno, y las respuestas en texto normal. Un documento real es más difícil.
 - **Hay pocas repeticiones.** Cuando en la tabla hay una sola, es una pista.
 - **No separa cada mejora.** Se cambiaron varias cosas a la vez, así que medimos el efecto del conjunto.
 
 ## Datos y cómo repetirlo
 
-- Los datos, sin retocar: [`results_v2_heuristica.csv`](../results_v2_heuristica.csv), [`results_v2_llm.csv`](../results_v2_llm.csv) y [`results_v2_pantalla.csv`](../results_v2_pantalla.csv).
+- Los datos, sin retocar: [`results_v2_heuristica.csv`](../results_v2_heuristica.csv), [`results_v2_llm.csv`](../results_v2_llm.csv), [`results_v2_pantalla.csv`](../results_v2_pantalla.csv) y, para las pistas, [`results_v2_documentos.csv`](../results_v2_documentos.csv).
 - Los criterios y las órdenes exactas: [`PROTOCOLO.md`](../PROTOCOLO.md).
 - Cada orden lleva un tope de gasto (`--max-cost`). Si se alcanza, el test se para solo.

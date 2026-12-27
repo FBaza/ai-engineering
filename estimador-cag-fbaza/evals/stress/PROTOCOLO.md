@@ -56,6 +56,21 @@ uv run python -m evals.stress.run --prompt-version v4 --scenarios "" --attachmen
 
 Se ejecuta en el mismo proceso, como la versión 1. El modo servidor (`--http`) funciona, comprobado el 27/12 con 6 mensajes, pero no mide la memoria ni aplica el tope.
 
+## Prueba con documentos
+
+Añadida el 27/12/2026, **después** de ver los resultados del segundo test y antes de ejecutarla. Los PDF del test son texto de relleno: miden tiempo y coste, pero no si el programa usa lo que lee.
+
+- **Qué se hace**: PDF de 5, 20 y 100 KB con un requisito al principio, en medio y al final. Tres mensajes: se envía el PDF y se pregunta con qué programas hay que conectarse; se dice el equipo; se pregunta la versión de cada programa.
+- **Configuración**: prompt `v4`, texto libre y memoria del modelo. Tres rondas, con tope de 0,42 USD (previsto, unos 0,38; aprobado, 0,45).
+- **Criterio 1**: en el mismo mensaje, la respuesta cita al menos el 90 % de los programas que el código ha leído.
+- **Criterio 2**: dos mensajes después, da al menos el 90 % de las versiones que el código leyó. **Se espera que no se cumpla**: el PDF ya no está en el historial y la memoria solo mira sus primeros 6.000 caracteres.
+- **Lo no leído** se cuenta aparte: es el límite de 60.000 caracteres. Se revisa a mano si el programa avisa o se inventa el dato.
+- La versión 1 no se repite: falla con todos los PDF.
+
+```
+uv run python -m evals.stress.documentos --max-cost 0.42 --output evals/stress/results_v2_documentos.csv
+```
+
 ## Límites conocidos antes de medir
 
 - **Prueba previa ya vista**: `results_v2_llm_1.csv` (`contradiction` × 1, prompt v3, 25/12). Su turno 20 costó 1,52 veces el primero contando todas las llamadas, que es lo que mira el criterio, y 1,62 sin la de memoria, así que ya se sabe que el criterio de coste está al límite. No se cambia por eso.

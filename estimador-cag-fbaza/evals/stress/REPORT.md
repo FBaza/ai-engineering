@@ -109,7 +109,7 @@ La segunda es más peligrosa: el programa sigue contestando con seguridad, pero 
 
 - **El tiempo y el coste reales son mayores.** Solo se mide la respuesta principal, no la llamada que toma las notas de la memoria.
 - **La comprobación del presupuesto no era válida**, por la diferencia entre `30000` y `30.000 EUR`. Los datos no se han tocado; la métrica se corrigió después.
-- **No se pudo medir si recuerda el contenido de los documentos**, porque fallaron todos.
+- **No se pudo medir si recuerda el contenido de los documentos**, porque fallaron todos. Se midió después, con el programa mejorado ([resultado](extras/01-segundo-stress-test.md#usa-de-verdad-lo-que-lee)).
 - **`anchors_count` y `summary_chars` valen siempre 0.** Este programa no tiene anclas ni resumen de la conversación.
 
 ## Dónde está cada cosa
