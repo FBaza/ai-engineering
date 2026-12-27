@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.estimaciones import REGLA_DURACION, ActualizacionEstimacion, Version, cambios_del_turno, esquema_actualizacion
-from app.schemas.structured_output import LineItemsEstimate, PhaseRow
+from app.schemas.structured_output import LineItemsEstimate, PhaseRow, PrimerTurno
 from app.schemas.tier import Tier
 
 
@@ -148,8 +148,7 @@ def esquema_vista(tier: str, vigente: Version | None) -> type[BaseModel]:
     vista_cls = VISTAS[tier]
     if vigente is None:
 
-        class PrimerTurnoConVista(BaseModel):
-            answer: str = Field(..., min_length=1)
+        class PrimerTurnoConVista(PrimerTurno):
             estimate: EstimacionPorTareas | None = None
             view: vista_cls | None = None
 

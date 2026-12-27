@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, create_model, model_validator
 from app.estimaciones import Extra
 
 from app.schemas.estimation import OutputFormat
+from app.totales import DE_LA_ESTIMACION, comprobar_marcadores
 
 
 class ResumenEstimacion(BaseModel):
@@ -102,9 +103,19 @@ def esquema_estimacion_completa(output_format: OutputFormat) -> type[BaseModel]:
     }[output_format]
 
 
-def esquema_primer_turno(output_format: OutputFormat) -> type[BaseModel]:
+class PrimerTurno(BaseModel):
+    answer: str = Field(..., min_length=1)
+    estimate: BaseModel | None = None
+
+    @model_validator(mode="after")
+    def _marcadores(self) -> "PrimerTurno":
+        comprobar_marcadores(self, DE_LA_ESTIMACION if self.estimate else frozenset())
+        return self
+
+
+def esquema_primer_turno(output_format: OutputFormat) -> type[PrimerTurno]:
     return create_model(
         f"PrimerTurno{OUTPUT_FORMAT_SCHEMAS[output_format].__name__}",
-        answer=(str, Field(..., min_length=1)),
+        __base__=PrimerTurno,
         estimate=(OUTPUT_FORMAT_SCHEMAS[output_format] | None, None),
     )

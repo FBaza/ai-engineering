@@ -12,6 +12,7 @@ import math
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.estimation import OutputFormat
+from app.totales import DE_LA_ESTIMACION, DEL_CAMBIO, comprobar_marcadores
 
 TARIFA_POR_DEFECTO_EUR = 55.0  # la de los ejemplos del prompt
 _MAX_VERSIONES_EN_PROMPT = 6
@@ -122,6 +123,11 @@ class ActualizacionEstimacion(BaseModel):
     @classmethod
     def _null_es_lista_vacia(cls, valor: list | None) -> list:
         return [] if valor is None else valor
+
+    @model_validator(mode="after")
+    def _marcadores(self) -> "ActualizacionEstimacion":
+        comprobar_marcadores(self, DE_LA_ESTIMACION | DEL_CAMBIO)
+        return self
 
 
 def esquema_actualizacion(vigente: Version) -> type[ActualizacionEstimacion]:

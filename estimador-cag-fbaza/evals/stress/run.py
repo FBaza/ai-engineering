@@ -61,6 +61,7 @@ from app.main import app
 from app.prompts.loader import DEFAULT_PROMPT_VERSION, versiones_disponibles
 from app.services import llm_wrapper
 from app.schemas.estimation import DetailLevel, OutputFormat, ProjectType
+from evals.frases import totales_erroneos
 from evals.stress.fixtures.build_pdfs import TAMANOS_OBJETIVO_KB, generar_todos
 from evals.stress.metrics import CostBudgetMetric, LatencyBudgetMetric, evaluar_hechos
 from evals.stress.scenarios import CONTRADICTION_SIN_CAMBIO_DE_HORAS, SCENARIOS, Scenario
@@ -115,6 +116,7 @@ _CSV_FIELDNAMES = [
     "estimate_changes_json",
     "consistency_passed",
     "consistency_details",
+    "wrong_totals_in_text",
 ]
 
 # Llamadas al LLM del turno en curso. `turn_observed` solo mide la llamada
@@ -327,6 +329,7 @@ async def _ejecutar_experimento_turnos(
         for repeat_index in range(1, repeats + 1):
             memoria_llm_anterior: dict | None = None
             horas_antes: float | None = None
+            salidas: list[dict] = []
             session_id = await _crear_sesion(cliente)
             print(f"[turnos] memoria={memoria} escenario={escenario.id} repeat={repeat_index}/{repeats} session={session_id}", flush=True)
             for turno in escenario.turns:
@@ -341,6 +344,9 @@ async def _ejecutar_experimento_turnos(
                         salida = resultado["body"].get("structured_output") or {}
                         _rellenar_estimacion(fila, salida, horas_antes, turno.turn_index in CONTRADICTION_SIN_CAMBIO_DE_HORAS)
                         horas_antes = salida.get("total_hours", horas_antes)
+                        dichos = [t.transcript for t in escenario.turns if t.turn_index <= turno.turn_index]
+                        fila["wrong_totals_in_text"] = "; ".join(totales_erroneos(salida, salidas, dichos))
+                        salidas.append(salida)
                     if in_process:
                         _rellenar_desde_llamadas(fila)
                         snapshot = _snapshot_memoria(session_id)

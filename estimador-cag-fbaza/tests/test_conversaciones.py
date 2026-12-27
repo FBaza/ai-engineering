@@ -134,6 +134,8 @@ def _poner(zona: str, **valores):
         (5, 8, _poner("salida", total_hours=1), 8),
         (5, 8, _poner("salida", total_cost_eur=1), 8),
         (5, 6, _poner("salida", estimate_changed=True), 8),
+        (3, 2, _poner("salida", answer="En total, 555 horas."), 9),
+        (5, 8, _poner("salida", go_no_go_recommendation="Adelante con 999 horas."), 9),
     ],
 )
 def test_cada_fallo_se_detecta(ideal: dict, caso: int, mensaje: int, estropear, punto: int) -> None:
@@ -177,7 +179,7 @@ def _notas(**fallos: int) -> list[ev.Comprobacion]:
 
 
 @pytest.mark.parametrize(
-    ("fallos", "cumple"), [({}, True), ({"p2": 1}, False), ({"p4": 1}, False), ({"p5": 1}, False), ({"p8": 1}, False), ({"p3": 4}, True), ({"p3": 3, "p6": 2}, False)]
+    ("fallos", "cumple"), [({}, True), ({"p2": 1}, False), ({"p4": 1}, False), ({"p5": 1}, False), ({"p8": 1}, False), ({"p9": 1}, False), ({"p3": 4}, True), ({"p3": 3, "p6": 2}, False)]
 )
 def test_los_criterios_acordados(fallos: dict, cumple: bool) -> None:
     assert ev.veredicto(_notas(**fallos))["cumple"] is cumple

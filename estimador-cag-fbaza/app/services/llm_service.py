@@ -40,6 +40,7 @@ from app.services.json_utils import extraer_primer_json
 from app.services.llm_wrapper import LLMServiceError  # re-exportado: quien ya importaba esto desde aqui sigue funcionando
 from app.services.structured_generation import generar_json_validado
 from app.sessions import MemoryUpdate, ProjectMetadata, Session, SessionExpiredError, actualizar_metadata_heuristica
+from app.totales import rellenar, rellenar_version, valores
 from app.vistas import esquema_vista, salida_vista
 
 __all__ = [
@@ -317,7 +318,7 @@ def _observar_turno(
 
 
 def _guardar_version(session: Session, respuesta, mensaje: str) -> tuple[bool, str]:
-    """Aplica los cambios del turno. Devuelve si hay version nueva y el resumen para el historial."""
+    """Aplica los cambios del turno. Devuelve si hay version nueva y el resumen para el historial, con sus marcadores."""
     if session.versiones:
         version = aplicar(session.versiones[-1], respuesta, mensaje)
     else:
@@ -327,6 +328,25 @@ def _guardar_version(session: Session, respuesta, mensaje: str) -> tuple[bool, s
     session.versiones = [*session.versiones, version]
     tareas = "; ".join(t.name for t in version.tasks)
     return True, f"{respuesta.answer}\n[Estimacion version {version.number}: {version.total_hours:g} h. Tareas: {tareas}]"
+
+
+def _con_totales(session: Session, resumen: str, cambia: bool) -> str:
+    return rellenar(resumen, valores(session.versiones, cambia)) if session.versiones else resumen
+
+
+def _cerrar_version(session: Session, resumen: str, hay_version_nueva: bool, mensaje: str) -> tuple[bool, dict[str, str]]:
+    """Ajusta el equipo con la ficha ya al dia y pone los totales definitivos en lo que se conserva.
+
+    El historial se rellena otra vez: al guardarlo aun no se sabia si el mensaje cambiaba el
+    equipo, y con el las semanas. Devuelve si la estimacion cambia y las cifras de los marcadores.
+    """
+    session.versiones, cambia = ajustar_equipo(session.versiones, session.metadata_activa().assumed_team_size, mensaje, hay_version_nueva)
+    if not session.versiones:
+        return cambia, {}
+    cifras = valores(session.versiones, cambia)
+    session.versiones = [*session.versiones[:-1], rellenar_version(session.versiones[-1], cifras)]
+    session.history.turns[-1].content = rellenar(resumen, cifras)
+    return cambia, cifras
 
 
 def generate_session_estimation(
@@ -391,7 +411,7 @@ def generate_session_estimation(
 
         schema_cls = None
         structured_output: dict | None = None
-        respuesta, hay_version_nueva = None, False
+        respuesta, hay_version_nueva, resumen = None, False, ""
         con_versiones = validar_formato and existe("structured_output", "update.j2", prompt_version)
         if validar_formato:
             if not con_versiones:
@@ -412,10 +432,10 @@ def generate_session_estimation(
         def registrar(texto_json: str) -> str:
             """Guarda la version nueva y resume el turno para el historial: la estimacion
             completa ya va en cada prompt, repetirla ahi solo gastaria tokens."""
-            nonlocal respuesta, hay_version_nueva
+            nonlocal respuesta, hay_version_nueva, resumen
             respuesta = schema_cls.model_validate_json(texto_json)
             hay_version_nueva, resumen = _guardar_version(session, respuesta, request.description)
-            return resumen
+            return _con_totales(session, resumen, hay_version_nueva)
 
         texto_final, metadatos, acb_trace, info_memoria = _generar_turno_conversacional(
             session,
@@ -430,10 +450,8 @@ def generate_session_estimation(
         )
 
         if con_versiones:
-            session.versiones, cambia = ajustar_equipo(
-                session.versiones, session.metadata_activa().assumed_team_size, request.description, hay_version_nueva
-            )
-            structured_output = salida(session.versiones, respuesta.answer, cambia, request.output_format)
+            cambia, cifras = _cerrar_version(session, resumen, hay_version_nueva, request.description)
+            structured_output = rellenar(salida(session.versiones, respuesta.answer, cambia, request.output_format), cifras)
 
         if validar_formato and not con_versiones:
             structured_output = schema_cls.model_validate_json(texto_final).model_dump()
@@ -524,14 +542,16 @@ def generate_tiered_estimation(
         schema_cls = TIER_CONFIG[tier]["schema"]
         if con_versiones:
             schema_cls = esquema_vista(tier, session.versiones[-1] if session.versiones else None)
-        respuesta, hay_version_nueva = None, False
+        respuesta, hay_version_nueva, resumen = None, False, ""
 
         def registrar(texto_json: str) -> str:
-            nonlocal respuesta, hay_version_nueva
+            nonlocal respuesta, hay_version_nueva, resumen
             respuesta = schema_cls.model_validate_json(texto_json)
             hay_version_nueva, resumen = _guardar_version(session, respuesta, request.description)
             # La vista tambien va al historial: asi el turno siguiente conserva los mismos grupos.
-            return f"{resumen}\n[Vista {tier}: {respuesta.view.model_dump_json()}]" if respuesta.view else resumen
+            if respuesta.view:
+                resumen = f"{resumen}\n[Vista {tier}: {respuesta.view.model_dump_json()}]"
+            return _con_totales(session, resumen, hay_version_nueva)
 
         texto_final, metadatos, acb_trace, info_memoria = _generar_turno_conversacional(
             session,
@@ -545,10 +565,8 @@ def generate_tiered_estimation(
             prompt_version=prompt_version,
         )
         if con_versiones:
-            session.versiones, cambia = ajustar_equipo(
-                session.versiones, session.metadata_activa().assumed_team_size, request.description, hay_version_nueva
-            )
-            structured_output = salida_vista(session.versiones, respuesta, cambia)
+            cambia, cifras = _cerrar_version(session, resumen, hay_version_nueva, request.description)
+            structured_output = rellenar(salida_vista(session.versiones, respuesta, cambia), cifras)
         else:
             structured_output = schema_cls.model_validate_json(texto_final).model_dump()
 

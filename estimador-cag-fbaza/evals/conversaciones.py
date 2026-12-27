@@ -26,6 +26,7 @@ from app.services import llm_wrapper
 from app.schemas.tier import Tier, TieredEstimationRequest
 from app.services.llm_service import generate_session_estimation, generate_tiered_estimation
 from app.sessions import crear_sesion
+from evals.frases import totales_erroneos
 
 DATOS = Path(__file__).with_name("conversaciones.json")
 
@@ -38,8 +39,9 @@ PUNTOS = {
     6: "Un dato corregido queda corregido en la ficha",
     7: "Se avisa de lo que es incierto o no es viable",
     8: "Las cifras son las mismas al cambiar de vista",
+    9: "Las frases citan los totales de la tabla",
 }
-SIN_FALLOS = (2, 4, 5, 8)
+SIN_FALLOS = (2, 4, 5, 8, 9)
 MINIMO_RESTO = 0.90
 
 # Tareas que cualquier cambio de alcance puede mover sin que sea una incoherencia, siempre que
@@ -193,6 +195,12 @@ def comprobar(caso: dict, turnos: list[dict]) -> list[Comprobacion]:
     for n, turno in enumerate(turnos[primera_vista:], start=primera_vista + 1):
         ok, detalle = _vista_igual(antes, turno["salida"])
         resultado.append(Comprobacion(caso["id"], n, 8, ok, detalle))
+
+    salidas = [t["salida"] for t in turnos]
+    for n, salida in enumerate(salidas, start=1):
+        if salida.get("total_hours") is not None:
+            malas = totales_erroneos(salida, salidas[: n - 1], [t["mensaje"] for t in turnos[:n]])
+            resultado.append(Comprobacion(caso["id"], n, 9, not malas, "; ".join(malas) or "coinciden"))
     return resultado
 
 
