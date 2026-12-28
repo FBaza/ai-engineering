@@ -3,6 +3,7 @@
 import asyncio
 import csv
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -75,6 +76,14 @@ def test_no_sobrescribe_una_medicion_anterior(monkeypatch: pytest.MonkeyPatch, t
     with pytest.raises(SystemExit):
         _ejecutar(monkeypatch, anterior, LLMSimulado())
     assert anterior.read_text(encoding="utf-8") == "datos ya pagados"
+
+
+def test_sin_output_crea_un_csv_nuevo_con_la_fecha(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """La orden del enunciado, `python -m evals.stress.run --http URL`, no indica --output."""
+    monkeypatch.setattr(run, "_CARPETA_RESULTADOS", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run", "--http", "http://localhost:8000"])
+    salida = Path(run._parse_args().output)
+    assert salida.parent == tmp_path and re.fullmatch(r"results_\d{8}_\d{6}\.csv", salida.name)
 
 
 def test_el_tope_de_gasto_para_y_conserva_las_filas(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

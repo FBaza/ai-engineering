@@ -51,6 +51,7 @@ import asyncio
 import csv
 import json
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,8 @@ from evals.stress.scenarios import CONTRADICTION_SIN_CAMBIO_DE_HORAS, SCENARIOS,
 # convertir la curva de latencia/coste en un test binario pasa/no-pasa.
 _LATENCY_BUDGET_MS = 8000
 _COST_BUDGET_USD = 0.02
+
+_CARPETA_RESULTADOS = Path(__file__).parent
 
 _ESCENARIO_ADJUNTOS_ID = "attachment_probe"
 _TRANSCRIPT_ADJUNTOS = (
@@ -169,8 +172,9 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--max-cost", type=float, default=0.50, help="Tope de gasto en USD (solo in-process): al alcanzarlo se para, conservando las filas")
     parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION, choices=versiones_disponibles())
     parser.add_argument("--screen", type=int, default=0, help="Repeticiones de `contradiction` en el formato de la pantalla")
-    parser.add_argument("--output", required=True, help="CSV nuevo: no se sobrescribe una medicion anterior")
+    parser.add_argument("--output", default=None, help="CSV nuevo (por defecto, uno con la fecha y la hora): no se sobrescribe una medicion anterior")
     args = parser.parse_args()
+    args.output = args.output or str(_CARPETA_RESULTADOS / f"results_{datetime.now():%Y%m%d_%H%M%S}.csv")
     if Path(args.output).exists():
         parser.error(f"{args.output} ya existe: es una medicion anterior")
     return args
