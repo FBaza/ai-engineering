@@ -64,6 +64,7 @@ En las frases, el modelo ya no escribe el total: deja un hueco y el programa lo 
 
 ## 6. Un programa más resistente y más cómodo
 
+- **Atiende a varios usuarios a la vez.** Antes los ponía en cola. Con 10 usuarios a la vez, el último esperaba 117 segundos y ahora espera 7 ([ráfagas](02-comparacion.md#varios-usuarios-a-la-vez-ráfagas)). Cada petición espera en su propio hilo (`run_in_threadpool`, en [`app/routers/sessions.py`](../../../app/routers/sessions.py)).
 - **Si el proveedor falla un momento, insiste.** Espera un poco, lo repite y, si sigue fallando, prueba con otro proveedor (*retry con backoff* y *fallback*, en [`app/services/llm_wrapper.py`](../../../app/services/llm_wrapper.py)).
 - **Más seguridad.** Se puede exigir una clave, hay un máximo de peticiones por minuto y se pueden borrar las conversaciones ([`app/security.py`](../../../app/security.py)).
 - **Pantalla nueva.** Tiene la conversación, una ficha del proyecto que se puede corregir a mano y un botón para descargarlo todo ([`streamlit_app.py`](../../../streamlit_app.py)).
@@ -101,7 +102,7 @@ Tampoco aquí se alcanzó el mínimo. Leyendo las respuestas una a una encontram
 | **Las instrucciones del modelo van en plantillas con versión** | Cuatro versiones, fuera del código | Una prueba avisa si alguien toca una versión ya cerrada |
 | **No depender de un solo proveedor** | Cambio automático a otro | Antes de cambiar, espera y repite |
 
-Para no olvidarlos, los escribimos como una lista de 56 normas en [`NORMAS.md`](../../../NORMAS.md). Muchas se comprueban solas, y las 345 pruebas gratuitas salen bien. Eso no quiere decir que se cumplan todas: algunas no tienen prueba automática, y lo que falta está justo debajo.
+Para no olvidarlos, los escribimos como una lista de 56 normas en [`NORMAS.md`](../../../NORMAS.md). Muchas se comprueban solas, y las 348 pruebas gratuitas salen bien. Eso no quiere decir que se cumplan todas: algunas no tienen prueba automática, y lo que falta está justo debajo.
 
 ## Lo que falta
 

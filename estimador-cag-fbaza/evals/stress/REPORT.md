@@ -10,6 +10,8 @@
 - **Con documentos se rompe de golpe.** Falla con los cuatro tamaños probados.
 - **Recuerda el nombre del proyecto** hasta el final, pero una parte de su memoria deja de funcionar sin avisar.
 
+**Y además (no lo pedía el ejercicio):** arreglamos lo que falló y repetimos el test. En la conversación más difícil, los mensajes lentos pasan de 17,7 a 4,8 segundos y el coste baja un 48 %. Ya acepta documentos y atiende a varios usuarios a la vez. [Ver el trabajo adicional](#trabajo-adicional-no-lo-pedía-el-ejercicio).
+
 El documento tiene dos partes: la [primera](#parte-1-el-informe) es el informe que pide el ejercicio; la [segunda](#parte-2-explicaciones-y-detalles) lo explica con más detalle.
 
 # Parte 1. El informe
