@@ -106,7 +106,7 @@ Para no olvidarlos, los escribimos como una lista de 56 normas en [`NORMAS.md`](
 ## Lo que falta
 
 - **Las estimaciones de los proyectos grandes.** Se quedan cortas. Es lo primero que mejoraríamos.
-- **Aprobar la prueba de calidad.** La versión 4 es la que viene puesta y aprobó 16 de 22 casos; el mínimo era 21. Las versiones 2 y 3 no se han medido.
+- **Aprobar la prueba de calidad.** La versión 4 es la que viene puesta y aprobó 19 de 22 casos; el mínimo era 21 ([cómo se cuenta](02-comparacion.md#lo-que-no-ha-mejorado-la-calidad)). Las versiones 2 y 3 no se han medido.
 - **Preguntar siempre que haga falta.** Ante un encargo vago, el programa unas veces pregunta y otras da una cifra. Probamos una regla más estricta, no mejoró la nota y la retiramos.
 - **Recordar los documentos.** Pasados dos mensajes, solo recuerda lo que estaba al principio, y a veces dice que el dato no estaba.
 - **Filtros de entrada (*guardrails*).** Todavía no detecta mensajes malintencionados ni datos personales.

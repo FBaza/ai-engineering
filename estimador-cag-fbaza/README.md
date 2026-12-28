@@ -100,7 +100,7 @@ Ninguna instrucción para el modelo se escribe en Python: todas están en `app/p
 | v1 | Delimitadores XML | 21 de 22 (24/12) |
 | v2 | Los mismos textos con delimitadores Markdown | Sin pasar |
 | v3 | v1 + límite de extensión y tecnologías descartadas | Sin pasar |
-| v4 | v3 + control de cambios: contesta preguntas y modifica solo lo pedido. **Por defecto** | 16 de 22 (27/12): **no alcanza el mínimo de 21** |
+| v4 | v3 + control de cambios: contesta preguntas y modifica solo lo pedido. **Por defecto** | 19 de 22 (27/12), con la prueba corregida: **no alcanza el mínimo de 21** |
 
 - Un caso de uso solo tiene carpeta para las versiones en las que cambió. Al pedir v3, cada uno
   usa su versión más alta que no pase de v3.

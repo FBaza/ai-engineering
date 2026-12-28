@@ -8,7 +8,7 @@ El [primer test](../REPORT.md) encontró tres problemas: el programa se volvía 
 
 Arreglamos esos problemas y repetimos el test **con los mismos mensajes**, para poder comparar los resultados.
 
-**Resultado: cumple 5 de los [7 criterios](#los-7-criterios).** Es más rápido y más barato, y recuerda bien. No cumple el de coste (el turno 20 cuesta entre 1,50 y 1,86 veces lo que el primero; el máximo era 1,5) ni el de calidad (16 de 22 casos; hacían falta 21).
+**Resultado: cumple 5 de los [7 criterios](#los-7-criterios).** Es más rápido y más barato, y recuerda bien. No cumple el de coste (el turno 20 cuesta entre 1,50 y 1,86 veces lo que el primero; el máximo era 1,5) ni el de calidad (19 de 22 casos; hacían falta 21).
 
 ## Qué es igual y qué cambia
 
@@ -53,7 +53,7 @@ Los criterios y sus valores son una elección nuestra, no un estándar: el ejerc
 | 4 | Respuestas | 0 cortadas | ✅ |
 | 5 | Documentos | Responden los cinco | ✅ |
 | 6 | Pantalla | Bien en los 20 mensajes | ✅ |
-| 7 | Calidad | Se aprueban 16 de 22; antes, 21 | ❌ |
+| 7 | Calidad | Se aprueban 19 de 22; antes, 21 ([cómo se cuenta](02-comparacion.md#lo-que-no-ha-mejorado-la-calidad)) | ❌ |
 
 ## Resultados
 

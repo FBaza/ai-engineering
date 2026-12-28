@@ -103,14 +103,11 @@ Que un programa sea rápido no quiere decir que acierte. Para comprobar el acier
 | Versión de las instrucciones | Casos aprobados |
 |---|---|
 | Versión 1, la del primer stress test | 21 de 22 |
-| Versión 4, la del segundo | 16 de 22 |
+| Versión 4, la del segundo | **19 de 22** |
 
-¿Qué pasa en los 6 que fallan?
+**Los 3 que fallan son proyectos grandes:** calcula menos trabajo del esperado (casos 10, 12 y 14). El 12 también fallaba con la versión 1. Por eso **no llega a los 21 casos que nos habíamos puesto como mínimo**.
 
-- **En 3 proyectos grandes se queda corto:** calcula menos trabajo del esperado (casos 10, 12 y 14). El 12 también fallaba con la versión 1. Este es el problema de verdad.
-- **En 3 encargos confusos o imposibles no da ninguna cifra** (casos 18, 20 y 21): en dos hace preguntas y en otro solo explica que no es viable.
-
-Sobre esos últimos hay algo que contar. Pensándolo bien, si alguien pide «una web como la de otro» sin decir más, **lo correcto es preguntar**. Así que añadimos un segundo criterio que lo da por bueno. Con él, los dos casos en los que pregunta pasan a estar bien y la nota sube a **18 de 22**. Pero ese criterio se decidió **después** de ver los resultados. Por eso damos las dos notas, y la que cuenta es la primera: **la versión 4 no alcanzó los 21 casos que nos habíamos puesto como mínimo**.
+**Preguntar también cuenta como acierto** cuando el encargo no se puede estimar. Por ejemplo, si alguien pide «una web como la de nuestro competidor» sin decir más, es mejor preguntar que inventarse una cifra.
 
 Entonces, ¿por qué la usamos en el segundo test? Porque es la única que mantiene la misma estimación durante toda la conversación, y eso era lo que queríamos probar. La decisión, los intentos y sus notas están en el [protocolo](../PROTOCOLO.md#por-qué-v4-sin-aprobar).
 

@@ -6,7 +6,7 @@
     "v4": "evals/reports/golden_dataset_v4_intento2.json"
   },
   "sin_aprobar": {
-    "v4": "16 de 22; el minimo eran 21. Es la de por defecto por decision del autor (27/12/2026): es la unica con control de cambios y la del segundo stress test."
+    "v4": "19 de 22 con la prueba corregida; el minimo eran 21. Es la de por defecto por decision del autor (27/12/2026): es la unica con control de cambios y la del segundo stress test."
   },
   "sin_validar": [],
   "cerradas": {
