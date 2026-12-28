@@ -155,6 +155,8 @@ La segunda es más peligrosa: el programa sigue contestando con seguridad, pero 
 - **El tiempo y el coste reales son mayores.** Solo se mide la respuesta principal, no la llamada que toma las notas de la memoria.
 - **La comprobación del presupuesto no era válida**, por la diferencia entre `30000` y `30.000 EUR`. Los datos no se han tocado; la métrica se corrigió después.
 - **No se pudo medir si recuerda el contenido de los documentos**, porque fallaron todos. Se midió después, con el programa mejorado ([resultado](extras/01-segundo-stress-test.md#usa-de-verdad-lo-que-lee)).
+- **Las conversaciones se midieron de una en una.** Una **ráfaga** (*burst*) es otra cosa: varios usuarios que escriben a la vez. Las probamos después, con el modelo real y una sola vez por tamaño. Este programa atiende de uno en uno: con 10 usuarios a la vez, el último esperó 117 segundos ([resultado](extras/02-comparacion.md#varios-usuarios-a-la-vez-ráfagas)).
+- **Las cifras salen del modo *in-process*.** El modo servidor (`--http`) se probó entero, con las 195 mediciones y sin errores, pero con el programa mejorado y un modelo simulado: demuestra que funciona, no cuánto tarda ni cuánto cuesta.
 - **`anchors_count` y `summary_chars` valen siempre 0.** Este programa no tiene anclas ni resumen de la conversación.
 
 ## Dónde está cada cosa
@@ -199,6 +201,7 @@ El ejercicio pide **medir sin mejorar**, y así se hizo: todo lo anterior descri
 |---|---|---|
 | [Segundo stress test](extras/01-segundo-stress-test.md) | Repite las mismas conversaciones con el programa mejorado y con los criterios escritos antes de medir | Cumple 5 de los [7 criterios](extras/01-segundo-stress-test.md#los-7-criterios). No cumple el de calidad (16 de 22 casos; hacían falta 21) ni el de coste: el mensaje 20 cuesta más de 1,5 veces lo que el primero |
 | [Comparación entre los dos](extras/02-comparacion.md) | Pone el antes y el después en la misma tabla | En `contradiction`, los mensajes lentos pasan de 17,7 a 4,8 s y la conversación cuesta un 48 % menos |
+| [Ráfagas](extras/02-comparacion.md#varios-usuarios-a-la-vez-ráfagas) | Varios usuarios escriben a la vez, con los dos programas | Con 10 usuarios, el último esperaba 117 s y ahora espera 7 s |
 | [Memoria que se corrige](extras/03-mejoras-del-estimador.md#1-una-memoria-que-no-se-congela) | Ya no se congela, y cambia el dato viejo por el nuevo | De 5 de 31 comprobaciones correctas a todas |
 | [Control de cambios](extras/03-mejoras-del-estimador.md#3-cambios-que-se-pueden-seguir) | Si solo se pregunta algo, las horas no se mueven; si se añade algo, se ve qué ha cambiado | Coherente en los 20 mensajes de la prueba |
 | [Diez conversaciones de calidad](extras/03-mejoras-del-estimador.md#7-más-pruebas-de-calidad) | Comprueban charlas completas, no solo mensajes sueltos | Descubrieron fallos que la prueba de mensajes sueltos no veía |

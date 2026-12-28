@@ -7,6 +7,7 @@
 Medimos el programa, lo mejoramos y lo volvimos a medir con los mismos mensajes. Ahora:
 
 - **Es más rápido, más barato y recuerda mejor.** Los datos lo muestran con claridad.
+- **Atiende a varios usuarios a la vez**, en vez de ponerlos en cola.
 - **Acepta documentos**, que antes lo rompían, y usa lo que lee. Pero lo olvida pronto.
 - **No calcula mejor las horas.** En la prueba de calidad aprueba menos casos que antes.
 
@@ -59,6 +60,30 @@ Conversación `contradiction`, con la memoria del modelo.
 (1) La tercera repetición se paró en el mensaje 19, así que no sirve para comparar 20 mensajes.
 
 La última fila es la mejora más importante. Antes el programa **fallaba en silencio**: decía que el presupuesto era de 30.000 € cuando ya se había corregido a 80.000 €. Ahora guarda el dato nuevo y quita el viejo.
+
+## Varios usuarios a la vez: ráfagas
+
+Las tablas anteriores miden una sola conversación. ¿Y si varios usuarios escriben en el mismo momento? A eso se lo llama **ráfaga** (*burst*). Lo probamos con el modelo real: cada usuario envía el primer mensaje de `growing` en el mismo instante.
+
+| Usuarios a la vez | Antes: espera el último | Ahora: espera el último |
+|---|---|---|
+| 1 | 12,7 s | 7,8 s |
+| 5 | 59,7 s | 8,3 s |
+| 10 | 117,5 s | 7,1 s |
+| 20 | No se midió | 7,9 s |
+
+- **Antes había cola, como en una tienda con una sola caja.** Mientras el programa esperaba la respuesta del modelo para un usuario, no atendía a nadie más. Cada usuario añadía unos 12 segundos a la espera.
+- **Ahora se atiende a todos a la vez.** Cada petición espera en su propio hilo (`run_in_threadpool`) y no bloquea a las demás.
+- **El proveedor aguantó.** Contestó los 52 mensajes, sin rechazar ninguno y sin usar el proveedor de reserva.
+
+**Cómo leerlo:**
+
+- La espera incluye la llamada que toma las notas de la memoria. Por eso, con un solo usuario, sale más que en la tabla 1.
+- Cada ráfaga se hizo una sola vez. Que con 10 usuarios se espere menos que con 1 es variación normal del modelo, no una mejora.
+- Para medirlo se quitó el límite de 30 peticiones por minuto desde la misma conexión. Con el límite puesto, el programa rechaza las que sobran, a propósito.
+- No sabemos qué pasaría con más de 20 usuarios.
+
+Datos: [`rafagas_v1.csv`](../rafagas_v1.csv) y [`rafagas_v2.csv`](../rafagas_v2.csv). Programa: [`rafagas.py`](../rafagas.py).
 
 ## Por qué ha mejorado
 
